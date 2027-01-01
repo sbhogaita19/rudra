@@ -2041,12 +2041,12 @@ function journeyCard() {
   h += '<div class="where">';
   h += '<div class="hi"><strong>' + (j.avgK ? kcal(j.avgK) : '\u2013') + '</strong><span>kcal a day</span></div>';
   h += '<div><strong>' + (j.avgP ? j.avgP + ' g' : '\u2013') + '</strong><span>protein a day</span></div>';
-  h += '<div><strong>' + j.sessions + '</strong><span>sessions this week</span></div>';
+  h += '<div><strong>' + j.sessions + '</strong><span>' + (j.sessions === 1 ? 'session this week' : 'sessions this week') + '</span></div>';
   h += '</div>';
   h += '<div class="where" style="margin-top:8px">';
-  h += '<div><strong>' + j.daysFood + '</strong><span>days logged</span></div>';
+  h += '<div><strong>' + j.daysFood + '</strong><span>' + (j.daysFood === 1 ? 'day logged' : 'days logged') + '</span></div>';
   h += '<div><strong>' + j.sits + ' min</strong><span>sat this week</span></div>';
-  h += '<div><strong>' + j.journals + '</strong><span>journal days</span></div>';
+  h += '<div><strong>' + j.journals + '</strong><span>' + (j.journals === 1 ? 'journal day' : 'journal days') + '</span></div>';
   h += '</div>';
 
   h += '<p class="tiny muted" style="margin:14px 0 0">' + goalsLine() + ' a day. Floor 1,700 kcal. Window 8:00 AM to 7:00 PM.</p>';

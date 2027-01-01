@@ -440,6 +440,7 @@ function renderToday() {
   h += stepsCardHtml(t);
 
   h += ringsCard(t, true);
+  { const nd = todayNudge(); if (nd) h += '<div class="note" style="margin:12px 0 0">' + esc(nd) + '</div>'; }
 
   h += '<div class="days">';
   DAYS.slice(1).concat(['sun']).forEach(d => {
@@ -465,6 +466,7 @@ function renderToday() {
     h += '<div class="card">';
     day.items.forEach((ex, i) => { h += renderExercise(ex, date, i); });
     h += '</div>';
+    h += '<button class="btn gold wide" style="margin-top:12px" data-act="play" data-date="' + date + '">Start the session</button>';
     h += '<button class="btn wide" data-act="copy-session" data-date="' + date + '">Copy this session</button>';
   }
 
@@ -481,6 +483,162 @@ function renderToday() {
 }
 
 /* ---------- printable report ---------- */
+/* ---------- one exercise at a time ---------- */
+const STRETCHES = [
+  ['Doorway chest stretch', 'Forearms on the frame, elbows at shoulder height. Step through until you feel the chest open. 30 seconds each side.'],
+  ['Child\u2019s pose or a dead hang', 'Knees down, hips back, arms long, and breathe into the ribs. 45 seconds. A dead hang works too if the bar is there.'],
+  ['Standing quad stretch', 'Hold the ankle behind you, knees together, hips tall. 30 seconds each side.'],
+  ['Hip flexor stretch', 'Half kneel, tuck the back hip under, squeeze that glute. 30 seconds each side.'],
+  ['Two minutes down', 'On your back, knees bent, hands on the belly. Slow breaths in through the nose. That is the session done.']
+];
+
+let PLAY = null, PLAY_TICK = null;
+
+function playDay() { return PLAN[dayKey(PLAY.date)]; }
+function playSets(date, ex) { return setsFor(date, ex.id) || []; }
+function playDoneCount(sets, ex) { let n = 0; for (let s = 0; s < ex.sets; s++) if (sets[s] && typeof sets[s].r === 'number') n++; return n; }
+
+function playStart(date, i) {
+  PLAY = { date: date || todayISO(), i: i || 0, restUntil: 0 };
+  playRender();
+  const b = el('player'); if (b) b.scrollTop = 0;
+}
+
+function playClose() {
+  PLAY = null;
+  if (PLAY_TICK) { clearInterval(PLAY_TICK); PLAY_TICK = null; }
+  const box = el('player');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+  renderToday();
+}
+
+function playRender() {
+  const box = el('player');
+  if (!box) return;
+  if (!PLAY) { box.hidden = true; box.innerHTML = ''; return; }
+  const day = playDay();
+  if (PLAY.stretch) {
+    let hs = '<div class="ptop"><span class="pcount">Stretches</span><button class="btn sm quiet" data-act="play-close">Close</button></div>';
+    hs += '<div class="pname">Stretch it out</div>';
+    hs += '<div class="pmeta">Five minutes, unhurried. Breathe out into each one.</div>';
+    hs += '<div style="margin-top:16px">';
+    STRETCHES.forEach((x, n) => {
+      hs += '<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="small" style="font-weight:600">' + (n + 1) + '. ' + esc(x[0]) + '</div>';
+      hs += '<div class="tiny muted" style="margin-top:4px;line-height:1.5">' + esc(x[1]) + '</div></div>';
+    });
+    hs += '</div>';
+    hs += '<button class="pbig" data-act="play-finish">Finish the session</button>';
+    hs += '<div class="prow"><button data-act="play-prev">Back to the last exercise</button></div>';
+    box.innerHTML = hs;
+    box.hidden = false;
+    return;
+  }
+  const ex = day.items[PLAY.i];
+  if (!ex) { playClose(); return; }
+  const sets = ensureSets(PLAY.date, ex.id, ex.sets);
+  const done = playDoneCount(sets, ex);
+  const si = Math.min(done, ex.sets - 1);
+  const cur = sets[si] || {};
+  const prev = si > 0 ? sets[si - 1] : null;
+  const tg = target(ex), last = lastText(ex);
+  const le = lastEntry(ex.id, todayISO());
+  const leW = le && le.sets ? (le.sets.find(x => x && x.w) || {}).w : null;
+  const wv = (cur.w !== null && cur.w !== undefined) ? cur.w : (prev && prev.w ? prev.w : (tg.w || leW || ''));
+  const rv = (cur.r !== null && cur.r !== undefined) ? cur.r : (prev && prev.r ? prev.r : ex.hi);
+  const resting = PLAY.restUntil > Date.now();
+  const exDone = done >= ex.sets;
+
+  let h = '<div class="ptop"><span class="pcount">Exercise ' + (PLAY.i + 1) + ' of ' + day.items.length + '</span>';
+  h += '<button class="btn sm quiet" data-act="play-close">Close</button></div>';
+  h += '<div class="pname">' + esc(ex.name) + '</div>';
+  h += '<div class="pmeta">' + ex.sets + ' sets of ' + ex.lo + ' to ' + ex.hi + ' reps &middot; ' + ex.rest + 's rest</div>';
+  if (last) h += '<div class="plast">Last time, ' + shortDate(last.date) + ': ' + esc(last.text) + '</div>';
+  if (tg.ready) h += '<div class="plast" style="color:var(--gold2)">Go up to ' + tg.w + ' kg today</div>';
+  if (ex.how) h += '<p class="phow">' + esc(ex.how) + '</p>';
+
+  h += '<div class="pdots">';
+  for (let s = 0; s < ex.sets; s++) h += '<i class="' + (s < done ? 'on' : '') + '"></i>';
+  h += '</div>';
+
+  if (resting) {
+    h += '<div class="prest"><span>Rest</span><b id="prest-left">' + restLeft() + '</b></div>';
+  }
+
+  h += '<div class="pfields">';
+  h += '<label><span class="cap">Kg</span><input class="plnum" id="pw" inputmode="decimal" value="' + (wv === '' ? '' : wv) + '" placeholder="kg"></label>';
+  h += '<label><span class="cap">Reps</span><input class="plnum" id="pr" inputmode="numeric" value="' + rv + '"></label>';
+  h += '</div>';
+
+  if (exDone) {
+    h += '<button class="pbig" data-act="play-next">' + (PLAY.i + 1 < day.items.length ? 'Next exercise' : 'Stretches to finish') + '</button>';
+  } else if (resting) {
+    h += '<button class="pbig" data-act="play-skiprest">Skip the rest</button>';
+  } else {
+    h += '<button class="pbig" data-act="play-set">Set ' + (si + 1) + ' done</button>';
+  }
+
+  h += '<div class="prow">';
+  h += '<button data-act="play-prev"' + (PLAY.i === 0 ? ' disabled style="opacity:.4"' : '') + '>Back</button>';
+  if (exDone) h += '<button data-act="play-skip" disabled style="opacity:.4">Skip</button>';
+  else h += '<button data-act="play-skip">Skip this exercise</button>';
+  h += '</div>';
+
+  box.innerHTML = h;
+  box.hidden = false;
+  if (!PLAY_TICK) PLAY_TICK = setInterval(() => {
+    const l = el('prest-left');
+    if (!PLAY) { clearInterval(PLAY_TICK); PLAY_TICK = null; return; }
+    if (PLAY.restUntil > Date.now()) { if (l) l.textContent = restLeft(); }
+    else if (PLAY.restUntil) { PLAY.restUntil = 0; playAfterRest(); }
+  }, 500);
+}
+
+function restLeft() {
+  const ms = Math.max(0, PLAY.restUntil - Date.now());
+  const s = Math.ceil(ms / 1000);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function playAfterRest() {
+  PLAY.restUntil = 0;
+  const day = playDay();
+  const ex = day.items[PLAY.i];
+  const sets = playSets(PLAY.date, ex);
+  if (playDoneCount(sets, ex) >= ex.sets) {
+    if (PLAY.i + 1 < day.items.length) PLAY.i++;
+    else { PLAY.stretch = true; }
+  }
+  playRender();
+}
+
+function playSetDone() {
+  const day = playDay(), ex = day.items[PLAY.i], date = PLAY.date;
+  const sets = ensureSets(date, ex.id, ex.sets);
+  const done = playDoneCount(sets, ex);
+  const si = Math.min(done, ex.sets - 1);
+  const wEl = el('pw'), rEl = el('pr');
+  const w = parseFloat(String(wEl ? wEl.value : '').replace(',', '.'));
+  const r = parseInt(String(rEl ? rEl.value : '').replace(/[^0-9]/g, ''), 10);
+  if (!r) { toast('How many reps?'); return; }
+  sets[si] = { w: isFinite(w) ? Math.round(w * 10) / 10 : null, r: r };
+  save();
+  PLAY.restUntil = Date.now() + (ex.rest || 60) * 1000;
+  playRender();
+}
+
+function todayNudge() {
+  const t = todayISO();
+  const ft = foodTotals(t);
+  const hr = new Date().getHours();
+  const last = sleepLast();
+  const m = last && !last.open ? sleepMins(last) : null;
+  if (m !== null && m < 360) return 'Short night, ' + minsWords(m) + '. Take a little off the top set today and keep the walk easy.';
+  if (ft.kcal > S.target + 200) return 'Over the target by ' + (ft.kcal - S.target) + ' kcal today. A lighter dinner and the walk level it off.';
+  const left = S.protein - ft.protein;
+  if (hr >= 15 && left >= 40) return 'Protein is ' + left + ' g behind and the day is going. Curd and a scoop is about 30 g, and paneer or dal at dinner closes it.';
+  if (hr >= 19 && ft.kcal === 0) return 'Nothing logged today. Even a rough entry keeps the week honest.';
+  return '';
+}
 function reportRows(pairs) {
   return '<table>' + pairs.filter(p => p[1] !== null && p[1] !== undefined && p[1] !== '').map(p => '<tr><td class="k">' + p[0] + '</td><td class="v">' + p[1] + '</td></tr>').join('') + '</table>';
 }
@@ -3124,6 +3282,28 @@ document.addEventListener('click', e => {
     S.cal.push({ date: todayISO(), from: S.target, to });
     S.target = to; save(); renderBody(); toast('Target is now ' + kcal(to) + ' kcal');
     return;
+  }
+  if (act === 'play') { playStart(t.dataset.date, 0); return; }
+  if (act === 'play-close') { playClose(); return; }
+  if (act === 'play-set') { playSetDone(); return; }
+  if (act === 'play-skiprest') { playAfterRest(); return; }
+  if (act === 'play-next') {
+    const d = playDay();
+    if (PLAY.i + 1 < d.items.length) { PLAY.i++; PLAY.restUntil = 0; playRender(); }
+    else { PLAY.stretch = true; PLAY.restUntil = 0; playRender(); }
+    return;
+  }
+  if (act === 'play-finish') { PLAY = null; playClose(); toast('Session done'); return; }
+  if (act === 'play-skip') {
+    const d = playDay();
+    if (PLAY.i + 1 < d.items.length) PLAY.i++;
+    else PLAY.stretch = true;
+    PLAY.restUntil = 0; playRender(); return;
+  }
+  if (act === 'play-prev') {
+    if (PLAY.stretch) { PLAY.stretch = false; PLAY.i = Math.max(0, playDay().items.length - 1); }
+    else PLAY.i = Math.max(0, PLAY.i - 1);
+    PLAY.restUntil = 0; playRender(); return;
   }
   if (act === 'print-report') { openReport(); return; }
   if (act === 'copy-week' || act === 'copy-session') {

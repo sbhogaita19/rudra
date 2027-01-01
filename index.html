@@ -232,6 +232,31 @@ textarea.wide:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px r
   align-items:center;justify-content:space-between;gap:12px;background:#f1eae0;color:#1a130a;border-radius:15px;
   padding:11px 14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .undo button{font-weight:700;color:#6b4a18;text-decoration:underline;text-underline-offset:3px}
+/* one exercise at a time, mid-session */
+.player{position:fixed;inset:0;z-index:60;background:#0a0806;display:flex;flex-direction:column;
+  padding:calc(14px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom))}
+.player .ptop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.player .pcount{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.player .pname{font-family:var(--serif);font-size:27px;line-height:1.15;color:var(--gold2);margin:14px 0 4px}
+.player .pmeta{font-size:13px;color:var(--dim)}
+.player .plast{font-size:12.5px;color:var(--dim);margin-top:6px}
+.player .pfields{display:flex;gap:12px;margin-top:auto;padding-top:18px}
+.player .pfields label{flex:1;display:block;text-align:center}
+.player .pfields .cap{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:6px;display:block}
+.player input.plnum{width:100%;box-sizing:border-box;background:#12100c;border:1px solid var(--line);border-radius:14px;
+  color:var(--text);font-family:var(--serif);font-size:30px;text-align:center;padding:12px 6px}
+.player input.plnum:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,160,90,.12)}
+.player .pbig{width:100%;box-sizing:border-box;margin-top:14px;padding:17px;border:0;border-radius:16px;
+  font-size:17px;font-weight:600;background:linear-gradient(180deg,#d8ae62,#b98c3e);color:#1a1207}
+.player .prow{display:flex;gap:10px;margin-top:10px}
+.player .prow button{flex:1;padding:12px;border-radius:13px;border:1px solid var(--line);background:#141109;color:var(--text);font-size:13.5px}
+.player .prest{margin-top:14px;text-align:center;padding:12px;border:1px solid #4a3b22;border-radius:14px;background:#141109}
+.player .prest b{font-family:var(--serif);font-size:30px;color:var(--gold2);display:block;line-height:1.1}
+.player .prest span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.player .phow{margin:18px 0 0;font-size:13px;line-height:1.55;color:var(--dim)}
+.player .pdots{display:flex;gap:6px;margin-top:12px}
+.player .pdots i{flex:1;height:5px;border-radius:3px;background:#221c15}
+.player .pdots i.on{background:var(--gold2)}
 /* printable report */
 #printwrap{display:none}
 .report{font-family:Georgia,"Iowan Old Style",serif;color:#111;background:#fff;max-width:720px;margin:0 auto}
@@ -260,6 +285,7 @@ textarea.wide:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px r
 </style>
 </head>
 <body>
+<div id="player" class="player" hidden></div>
 <div id="printwrap" aria-hidden="true"></div>
 <div id="app" class="wrap"></div>
 <nav class="tabs" id="tabs">

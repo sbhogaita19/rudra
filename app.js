@@ -680,6 +680,14 @@ function renderPlan() {
    or one he types in himself (calories and protein for the portion as he had it). */
 
 const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
+/* the diary shows meals only. The snack slot stays in the data so anything logged before still counts. */
+const MEAL_VIEW = MEALS.filter(m => m[0] !== 'snack');
+function nearestMeal() {
+  const hr = new Date().getHours();
+  if (hr < 11) return 'breakfast';
+  if (hr < 16) return 'lunch';
+  return 'dinner';
+}
 
 const STAPLES = [
   // name, kcal, protein, fat, carbs, fibre (all per 100 g), a home portion in grams, what that portion is called
@@ -1249,7 +1257,7 @@ function snackCardHtml() {
     h += '<p class="small" style="margin:8px 0 0">Then eat, sitting down, one plate. Water first, then food, and stop at the plate.</p>';
     h += '<div class="grid2" style="margin-top:12px">';
     h += '<button class="btn quiet" data-act="snack-water">Water, 250 ml</button>';
-    h += '<button class="btn gold" data-act="snack-ate">Log what I eat</button>';
+    h += '<button class="btn gold" data-act="snack-ate">Log it under ' + (MEALS.find(m => m[0] === nearestMeal()) || ['', 'a meal'])[1] + '</button>';
     h += '</div>';
   }
   h += '<div style="margin-top:10px"><button class="linkish tiny" data-act="snack-cancel">Never mind</button></div>';
@@ -1338,7 +1346,7 @@ function renderFood() {
 
   h += weekStripHtml();
 
-  MEALS.forEach(m => {
+  MEAL_VIEW.forEach(m => {
     const slot = m[0], name = m[1];
     const items = mealItems(date, slot);
     const kc = items.reduce((n, f) => n + (+f.kcal || 0), 0);
@@ -1367,6 +1375,22 @@ function renderFood() {
     }
     h += '</div>';
   });
+
+  {
+    const old = mealItems(date, 'snack');
+    if (old.length) {
+      const kc = old.reduce((n, f) => n + (+f.kcal || 0), 0);
+      h += '<div class="card tight">';
+      h += '<div class="mealhead"><div class="mname">Logged as snacks before' + '<span class="mk num">' + kcal(kc) + '</span></div></div>';
+      h += '<p class="tiny muted" style="margin:8px 0 0">These still count in the day. Tap one to change it or take it off.</p>';
+      old.forEach(f => {
+        h += '<button class="frow" data-act="food-item" data-slot="snack" data-id="' + f.id + '">';
+        h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + esc(entryMacros(f)) + '</span></span>';
+        h += '<span class="k num">' + kcal(f.kcal || 0) + '</span></button>';
+      });
+      h += '</div>';
+    }
+  }
 
   h += '<p class="tiny muted" style="margin-top:18px">Tap a food to change the amount or take it off. Everything stays on this phone.</p>';
 
@@ -3060,7 +3084,7 @@ document.addEventListener('click', e => {
     S.snackWait = null;
     SNACK = { on: false, step: 0, kind: '' };
     save();
-    if (act === 'snack-ate') { renderToday(); renderFood(); openFood('snack'); return; }
+    if (act === 'snack-ate') { renderToday(); renderFood(); openFood(nearestMeal()); return; }
     renderToday(); renderFood(); toast('Urge passed');
     return;
   }

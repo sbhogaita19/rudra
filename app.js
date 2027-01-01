@@ -1032,9 +1032,10 @@ function renderFoodSheet() {
     } else {
       h += '<input class="wide" id="fq" data-fq="1" type="search" placeholder="Search or type a food" autocomplete="off" value="' + esc(FOOD.q) + '">';
     }
-    h += '<div class="grid2" style="margin-top:10px">';
-    h += '<button class="btn" data-act="food-scan">Scan a barcode</button>';
-    h += '<button class="btn" data-act="food-manual">Enter it myself</button>';
+    h += '<div class="threeup" style="margin-top:10px">';
+    h += '<button class="btn" data-act="food-scan">Barcode</button>';
+    h += '<button class="btn" data-act="food-photo">Photo</button>';
+    h += '<button class="btn" data-act="food-manual">Type it</button>';
     h += '</div>';
     h += '<div id="fsug" style="margin-top:6px">' + sugHtml() + '</div>';
   } else if (FOOD.step === 'scan') {
@@ -1053,6 +1054,42 @@ function renderFoodSheet() {
       h += '<button class="btn wide" data-act="food-manual" style="margin-top:12px">Enter it myself</button>';
       h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
     }
+  } else if (FOOD.step === 'photo') {
+    const ph = FOOD.photo || (FOOD.photo = { url: '', name: '', details: '', busy: false, items: null, skip: {}, msg: '' });
+    h += '<h1 style="margin-bottom:4px">Photo of the plate</h1>';
+    h += '<p class="tiny muted" style="margin:0 0 12px">Take the picture before you start eating, from above, in good light. Groq works out the foods and the grams, and you check them.</p>';
+    if (ph.url) h += '<img src="' + ph.url + '" alt="Your plate" style="width:100%;max-height:250px;object-fit:cover;border-radius:16px;margin-bottom:12px">';
+    h += '<div class="grid2"><label class="btn" style="text-align:center">' + (ph.url ? 'Retake' : 'Take photo') + '<input type="file" accept="image/*" capture="environment" id="p-cam" style="display:none"></label>';
+    h += '<label class="btn" style="text-align:center">Choose photo<input type="file" accept="image/*" id="p-pick" style="display:none"></label></div>';
+    h += '<label class="tiny muted" for="p-name" style="display:block;margin-top:14px">What is it? (optional)</label>';
+    h += '<input class="wide" id="p-name" value="' + esc(ph.name) + '" placeholder="e.g. chana masala and rice" style="margin-top:4px">';
+    h += '<label class="tiny muted" for="p-det" style="display:block;margin-top:12px">Anything else in it? (optional)</label>';
+    h += '<input class="wide" id="p-det" value="' + esc(ph.details) + '" placeholder="e.g. one teaspoon of oil" style="margin-top:4px">';
+    if (!aiKey()) {
+      h += '<div class="warn" style="margin-top:14px">Add your Groq key in Plan first. The photo is only looked at once you tap.</div>';
+    } else if (ph.busy) {
+      h += '<div class="note" style="margin-top:14px">Looking at the photo...</div>';
+    } else {
+      h += '<button class="btn gold wide" data-act="photo-go" style="margin-top:14px"' + (ph.url ? '' : ' disabled style="opacity:.4"') + '>' + (ph.items ? 'Ask again' : 'Work it out') + '</button>';
+    }
+    if (ph.msg) h += '<div class="warn" style="margin-top:12px">' + esc(ph.msg) + '</div>';
+    if (ph.items && ph.items.length) {
+      const tot = photoTotals();
+      h += '<p class="tiny muted" style="margin:16px 0 4px">Check these. Change the grams if it looks wrong, or tap one to leave it out.</p>';
+      ph.items.forEach((x, i) => {
+        const off = ph.skip[i];
+        h += '<div class="pitem" style="opacity:' + (off ? '.4' : '1') + '">';
+        h += '<button class="ptick" data-act="photo-tick" data-i="' + i + '" aria-label="Leave out ' + esc(x.name) + '">' + (off ? '&#9675;' : '&#10003;') + '</button>';
+        h += '<div class="pbody"><div class="pname">' + esc(x.name) + '</div><div class="psub num">' + Math.round(x.grams) + ' g &middot; ' + kcal(x.kcal) + ' kcal &middot; ' + (Math.round(x.protein * 10) / 10) + ' g protein</div></div>';
+        h += '<div class="pstep"><button data-act="photo-g" data-i="' + i + '" data-d="-10" aria-label="Less">&minus;</button><button data-act="photo-g" data-i="' + i + '" data-d="10" aria-label="More">+</button></div>';
+        h += '</div>';
+      });
+      const oil = ph.items.some(x => /oil|ghee|butter|cream/i.test(x.name));
+      if (oil) h += '<p class="tiny" style="color:var(--ember);margin:10px 0 0">A photo cannot see oil or ghee. Check those lines.</p>';
+      h += '<div class="kv" style="margin-top:8px"><span>This adds</span><b class="num">' + kcal(Math.round(tot.kcal)) + ' kcal &middot; ' + (Math.round(tot.protein * 10) / 10) + ' g protein</b></div>';
+      h += '<button class="btn gold wide" data-act="photo-add" style="margin-top:12px">Add to ' + slotName + '</button>';
+    }
+    h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
   } else if (FOOD.step === 'say' && FOOD.say) {
     h += '<h1 style="margin-bottom:4px">' + slotName + '</h1>';
     h += '<p class="small muted" style="margin:0 0 12px">' + esc(FOOD.say.said) + '</p>';
@@ -1118,6 +1155,76 @@ function renderFoodSheet() {
   const q = el('fq');
   if (q && FOOD.step === 'list') { try { q.focus(); } catch (e) {} }
   if (FOOD.step === 'scan') { const c = el('scan-code'); if (c && !canScan()) { try { c.focus(); } catch (e) {} } else { scanStart(); } }
+  if (FOOD.step === 'photo') {
+    const ph = FOOD.photo;
+    const nm = el('p-name'), dt = el('p-det');
+    if (nm) nm.oninput = ev => { ph.name = ev.target.value; };
+    if (dt) dt.oninput = ev => { ph.details = ev.target.value; };
+    ['p-cam', 'p-pick'].forEach(id => {
+      const inp = el(id);
+      if (!inp) return;
+      inp.onchange = async ev => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        try { const d = await shrinkPhoto(f); ph.url = d; ph.items = null; ph.msg = ''; renderFoodSheet(); }
+        catch (e) { toast('That photo did not load'); }
+      };
+    });
+  }
+}
+
+function photoTotals() {
+  const ph = FOOD && FOOD.photo;
+  let kc = 0, pr = 0;
+  if (ph && ph.items) ph.items.forEach((x, i) => { if (!ph.skip[i]) { kc += x.kcal; pr += x.protein; } });
+  return { kcal: kc, protein: pr };
+}
+
+async function photoGo() {
+  if (!FOOD || !FOOD.photo) return;
+  const ph = FOOD.photo;
+  if (!ph.url) { toast('Take or choose a photo first'); return; }
+  if (!aiKey()) { toast('Add your Groq key in Plan first'); return; }
+  ph.busy = true; ph.msg = '';
+  renderFoodSheet();
+  try {
+    const r = await groqAskPhoto(photoPrompt(ph.name, ph.details), ph.url);
+    const items = parseFoodJson(r.text);
+    if (!items) { ph.busy = false; ph.msg = 'Groq answered, but not with foods. Try again, or type it in yourself.'; renderFoodSheet(); return; }
+    ph.busy = false;
+    ph.items = items.map(x => ({ name: x.name, grams: x.grams || 100, kcal: x.kcal, protein: x.protein, per: (x.kcal || 0) / Math.max(1, x.grams || 100), perP: (x.protein || 0) / Math.max(1, x.grams || 100) }));
+    ph.skip = {};
+    renderFoodSheet();
+  } catch (e) {
+    ph.busy = false;
+    ph.msg = e && e.nokey ? 'Add your Groq key in Plan first.' :
+      (e && e.name === 'AbortError') ? 'Groq took too long. Try again.' :
+      (e && e.status === 401) ? 'Groq refused the key. Check it in Plan.' :
+      (e && e.status === 413) ? 'That photo was too big. Try again.' :
+      (e && e.status === 404) ? 'Groq has no picture model on this key. Type it in yourself.' :
+      'Groq did not answer. Type it in yourself.';
+    renderFoodSheet();
+  }
+}
+
+function photoAdd() {
+  if (!FOOD || !FOOD.photo || !FOOD.photo.items) return;
+  const ph = FOOD.photo;
+  const date = FOOD.date, slot = FOOD.slot;
+  if (!S.food[date]) S.food[date] = {};
+  if (!S.food[date][slot]) S.food[date][slot] = [];
+  let n = 0;
+  ph.items.forEach((x, i) => {
+    if (ph.skip[i]) return;
+    S.food[date][slot].push({ id: uid(), name: x.name, amount: Math.round(x.grams) + ' g', grams: Math.round(x.grams), kcal: Math.round(x.kcal), protein: Math.round(x.protein * 10) / 10, ai: true });
+    n++;
+  });
+  if (!n) { toast('Nothing to add'); return; }
+  save();
+  FOOD = null;
+  closeFoodSheet();
+  setTab('food');
+  toast(n === 1 ? 'Added' : n + ' foods added');
 }
 
 function paintFoodPreview() {
@@ -1245,6 +1352,99 @@ function groqOnce(key, model, prompt, signal) {
     const msg = ((j.choices || [])[0] || {}).message || {};
     return { model: model, text: msg.content || '' };
   });
+}
+
+/* a photo of the plate: the same Groq key, a model that can see */
+const GROQ_VISION = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+
+function groqVisionOnce(key, model, prompt, dataUrl, signal) {
+  const body = {
+    model: model,
+    temperature: 0,
+    max_tokens: 900,
+    messages: [
+      { role: 'system', content: 'You look at a photo of a meal and reply with JSON only, no prose, no code fences.' },
+      { role: 'user', content: [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: dataUrl } }
+      ] }
+    ]
+  };
+  return fetch(GROQ_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+    body: JSON.stringify(body),
+    signal: signal
+  }).then(async r => {
+    if (!r.ok) {
+      const txt = await r.text();
+      const err = new Error('Groq said ' + r.status);
+      err.status = r.status;
+      err.body = txt.slice(0, 300);
+      throw err;
+    }
+    const j = await r.json();
+    const msg = ((j.choices || [])[0] || {}).message || {};
+    return { model: model, text: msg.content || '' };
+  });
+}
+
+async function groqAskPhoto(prompt, dataUrl) {
+  const key = aiKey();
+  if (!key) { const e = new Error('No key'); e.nokey = true; throw e; }
+  const ctrl = ('AbortController' in window) ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 40000);
+  const gone = e => e && (e.status === 404 || e.status === 400 || e.status === 410 || e.status === 413);
+  try {
+    let last = null;
+    for (let i = 0; i < GROQ_VISION.length; i++) {
+      try { return await groqVisionOnce(key, GROQ_VISION[i], prompt, dataUrl, ctrl ? ctrl.signal : undefined); }
+      catch (e) { last = e; if (!gone(e)) throw e; }
+    }
+    const list = (await groqModels(key)).filter(id => /llama-4|vision|-vl|scout|maverick/i.test(id));
+    for (let i = 0; i < Math.min(2, list.length); i++) {
+      try { return await groqVisionOnce(key, list[i], prompt, dataUrl, ctrl ? ctrl.signal : undefined); }
+      catch (e) { last = e; if (!gone(e)) throw e; }
+    }
+    throw last || new Error('No model could look at the photo');
+  } finally { clearTimeout(timer); }
+}
+
+/* keep the photo small: a phone picture is 3 to 5 MB, which is too much to send */
+function shrinkPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const max = 900;
+        let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!w || !h) throw new Error('no size');
+        const r = Math.min(1, max / Math.max(w, h));
+        w = Math.round(w * r); h = Math.round(h * r);
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        const out = c.toDataURL('image/jpeg', 0.82);
+        URL.revokeObjectURL(url);
+        resolve(out);
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That photo did not load')); };
+    img.src = url;
+  });
+}
+
+function photoPrompt(name, details) {
+  return 'This is a photo of a meal someone in the UK is about to eat. They are cutting weight on ' + kcal(S.target) +
+    ' kcal and ' + S.protein + ' g protein a day, and they eat home-cooked Indian food and British basics.' +
+    (name ? '\nThey say it is: ' + name + '.' : '') +
+    (details ? '\nWhat is in it: ' + details + '.' : '') +
+    '\nList each food on the plate as its own item with realistic grams for the portion shown.' +
+    ' Always include cooking oil, ghee or butter as its own item if the food looks cooked in it.' +
+    '\nReply with JSON only, in this shape:' +
+    '\n{"items":[{"name":"Dal tadka","grams":200,"kcal":220,"protein":11}]}' +
+    '\nkcal and protein are for the grams you give. Do not add advice or any text outside the JSON.';
 }
 
 /* the models Groq has now, if the ones above have been retired */
@@ -1873,6 +2073,22 @@ document.addEventListener('click', e => {
   if (act === 'food-sug') { pickFood(Number(t.dataset.i)); return; }
   if (act === 'food-manual') { scanStop(); FOOD.step = 'manual'; FOOD.cand = { name: '', fixed: true }; renderFoodSheet(); return; }
   if (act === 'food-scan') { FOOD.step = 'scan'; FOOD.scanMsg = ''; FOOD.scanBusy = false; renderFoodSheet(); return; }
+  if (act === 'food-photo') { FOOD.step = 'photo'; FOOD.photo = { url: '', name: '', details: '', busy: false, items: null, skip: {}, msg: '' }; renderFoodSheet(); return; }
+  if (act === 'photo-go') { photoGo(); return; }
+  if (act === 'photo-add') { photoAdd(); return; }
+  if (act === 'photo-tick') { const i = Number(t.dataset.i); if (FOOD && FOOD.photo) { FOOD.photo.skip[i] = !FOOD.photo.skip[i]; renderFoodSheet(); } return; }
+  if (act === 'photo-g') {
+    const i = Number(t.dataset.i), d = Number(t.dataset.d);
+    const ph = FOOD && FOOD.photo;
+    if (!ph || !ph.items || !ph.items[i]) return;
+    const x = ph.items[i];
+    const g = Math.max(5, Math.round((x.grams || 0) + d));
+    x.grams = g;
+    x.kcal = Math.round((x.per || 0) * g);
+    x.protein = Math.round((x.perP || 0) * g * 10) / 10;
+    renderFoodSheet();
+    return;
+  }
   if (act === 'scan-lookup') { const i = el('scan-code'); lookupBarcode(i ? i.value : ''); return; }
   if (act === 'food-back') { FOOD.step = 'list'; FOOD.cand = null; renderFoodSheet(); return; }
   if (act === 'food-qty') {

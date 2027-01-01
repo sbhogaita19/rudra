@@ -2413,7 +2413,7 @@ function ptContext() {
   });
   return {
     weight: kg(j.now) + ' kg, from ' + kg(j.startW) + ' down to ' + kg(j.goalW),
-    week: j.sessions + ' sessions in the last seven days, ' + j.daysFood + ' days of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + ' minutes sat',
+    week: j.sessions + (j.sessions === 1 ? ' session' : ' sessions') + ' in the last seven days, ' + j.daysFood + (j.daysFood === 1 ? ' day' : ' days') + ' of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + (j.sits === 1 ? ' minute' : ' minutes') + ' sat',
     goals: goalsLine(),
     year: j.year + ': ' + j.yr.title + '. ' + j.yr.text,
     sessions: lines.length ? lines.join('\n') : 'nothing logged yet'
@@ -2543,12 +2543,12 @@ function renderPT() {
 
   h += '<div class="card tight">';
   h += '<div class="between"><span class="eyebrow">Where you are</span><span class="tiny muted">' + j.year + '</span></div>';
-  h += '<p class="small" style="margin:8px 0 0">' + kg(j.now) + ' kg, on the way to ' + kg(j.goalW) + ' kg' + (j.lost > 0 ? ', ' + kg(j.lost) + ' kg down' : '') + '. ' + j.sessions + ' sessions and ' + j.daysFood + ' days logged in the last seven.</p>';
+  h += '<p class="small" style="margin:8px 0 0">' + kg(j.now) + ' kg, on the way to ' + kg(j.goalW) + ' kg' + (j.lost > 0 ? ', ' + kg(j.lost) + ' kg down' : '') + '. ' + j.sessions + (j.sessions === 1 ? ' session' : ' sessions') + ' and ' + j.daysFood + (j.daysFood === 1 ? ' day' : ' days') + ' logged in the last seven.</p>';
   h += '<p class="tiny muted" style="margin:6px 0 0">' + j.year + ' \u00b7 ' + esc(j.yr.title) + '. ' + esc(j.yr.text) + '</p>';
   h += '</div>';
 
   h += '<h3>Write it down</h3><div class="card">';
-  h += '<p class="tiny muted" style="margin:0 0 10px">His limits: no max lifts, no holding your breath under a bar, and never under 1,700 kcal. The PT works inside those.</p>';
+  h += '<p class="tiny muted" style="margin:0 0 10px">Your limits: no max lifts, no holding your breath under a bar, and never under 1,700 kcal. The PT works inside those.</p>';
   h += '<p class="small muted" style="margin:0 0 8px">How a session felt, a niggle, a question, what you want to change. Keep it as a note, or ask the PT what to do about it.</p>';
   h += '<textarea class="wide" id="ptnew" placeholder="e.g. My right shoulder pinches on overhead press, and I am hungry by 4pm."></textarea>';
   h += '<div class="grid2" style="margin-top:10px">';

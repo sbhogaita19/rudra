@@ -382,7 +382,7 @@ function renderToday() {
   {
     const taken = !!(S.mv && S.mv[todayISO()]);
     h += '<div class="card tight" style="display:flex;align-items:center;justify-content:space-between;gap:12px">';
-    h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. Vitamin D in the winter.</div></div>';
+    h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. Your own D3 counts as the vitamin D.</div></div>';
     h += '<button class="btn sm' + (taken ? ' gold' : '') + '" data-act="mv-tick">' + (taken ? 'Taken' : 'Take it') + '</button>';
     h += '</div>';
   }
@@ -608,8 +608,8 @@ function renderPlan() {
 
   h += '<h3>Supplements</h3><div class="card">';
   h += '<div class="kv" style="display:block"><b>Multivitamin</b><div class="small muted" style="margin-top:2px">One a day, with breakfast, so it is absorbed with food. Tick it on Today. It covers the small gaps while you eat less; it does not replace food.</div></div>';
-  h += '<div class="kv" style="display:block"><b>Vitamin D</b><div class="small muted" style="margin-top:2px">10 micrograms a day through the winter in the UK, and all year if you are mostly indoors.</div></div>';
-  h += '<div class="kv" style="display:block"><b>What not to do</b><div class="small muted" style="margin-top:2px">No mega-doses, and do not take a multivitamin and a separate vitamin A or iron on top. If you are on BP tablets, check with the pharmacist that nothing clashes. Iron only if a blood test says you need it.</div></div>';
+  h += '<div class="kv" style="display:block"><b>Vitamin D3</b><div class="small muted" style="margin-top:2px">You already take it daily, so that is your vitamin D - keep it. Read the multivitamin label: if it also has vitamin D, do not take both at full dose. Either pick a multivitamin without it, or take the multivitamin and skip the D3 that day. The aim is around 10 micrograms a day in total, not 10 on top of what you already take.</div></div>';
+  h += '<div class="kv" style="display:block"><b>What not to do</b><div class="small muted" style="margin-top:2px">No mega-doses, nothing doubled up, and do not take a multivitamin and a separate vitamin A or iron on top. If you are on BP tablets, check with the pharmacist that nothing clashes. Iron only if a blood test says you need it.</div></div>';
   h += '<div class="kv" style="display:block"><b>Protein first</b><div class="small muted" style="margin-top:2px">Food does the work: ' + S.protein + ' g of protein a day. A supplement is the small print, not the plan.</div></div>';
   h += '</div>';
 

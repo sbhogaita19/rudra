@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {} };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {} };
 }
 function load() {
   try {
@@ -145,6 +145,7 @@ function load() {
     if (!Array.isArray(out.pt)) out.pt = [];
     if (!Array.isArray(out.favs)) out.favs = [];
     if (!Array.isArray(out.dishes)) out.dishes = [];
+    if (!out.mv || typeof out.mv !== 'object') out.mv = {};
     if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
     if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
     if (!(+out.carbs > 0)) out.carbs = 200;
@@ -378,6 +379,14 @@ function renderToday() {
 
   h += journeyCard();
 
+  {
+    const taken = !!(S.mv && S.mv[todayISO()]);
+    h += '<div class="card tight" style="display:flex;align-items:center;justify-content:space-between;gap:12px">';
+    h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. Vitamin D in the winter.</div></div>';
+    h += '<button class="btn sm' + (taken ? ' gold' : '') + '" data-act="mv-tick">' + (taken ? 'Taken' : 'Take it') + '</button>';
+    h += '</div>';
+  }
+
   h += ringsCard(t, true);
 
   h += '<div class="days">';
@@ -597,6 +606,13 @@ function renderPlan() {
     '<li><b>When to go up:</b> stay at the same weight until you hit the top of the rep range on all 3 sets with clean form, then add 2.5 kg to barbell lifts or 1 to 2 kg to dumbbell and cable lifts. The app does this sum for you.</li>' +
     '</ul></div>';
 
+  h += '<h3>Supplements</h3><div class="card">';
+  h += '<div class="kv" style="display:block"><b>Multivitamin</b><div class="small muted" style="margin-top:2px">One a day, with breakfast, so it is absorbed with food. Tick it on Today. It covers the small gaps while you eat less; it does not replace food.</div></div>';
+  h += '<div class="kv" style="display:block"><b>Vitamin D</b><div class="small muted" style="margin-top:2px">10 micrograms a day through the winter in the UK, and all year if you are mostly indoors.</div></div>';
+  h += '<div class="kv" style="display:block"><b>What not to do</b><div class="small muted" style="margin-top:2px">No mega-doses, and do not take a multivitamin and a separate vitamin A or iron on top. If you are on BP tablets, check with the pharmacist that nothing clashes. Iron only if a blood test says you need it.</div></div>';
+  h += '<div class="kv" style="display:block"><b>Protein first</b><div class="small muted" style="margin-top:2px">Food does the work: ' + S.protein + ' g of protein a day. A supplement is the small print, not the plan.</div></div>';
+  h += '</div>';
+
   h += aiCardHtml();
 
   h += '<h3>Before you start</h3><div class="card"><ul class="small">' +
@@ -756,14 +772,16 @@ function uid() { return 'f' + Date.now().toString(36) + Math.random().toString(3
 /* one day of food: the four meals, the water, whether he has closed it,
    whether there was nothing to log, and how each meal felt */
 const FEEL = [['light', 'Light'], ['fine', 'Comfortable'], ['heavy', 'Heavy'], ['bloated', 'Bloated']];
-const WATER_GOAL = 8;   // glasses of 250 ml
+const WATER_GOAL = 2000;   // millilitres a day: one 2 litre bottle, a little more on training days
+const BOTTLE = 2000;
 
 function foodDay(date) {
   if (!S.food) S.food = {};
   if (!S.food[date]) S.food[date] = {};
   const d = S.food[date];
   MEALS.forEach(m => { if (!Array.isArray(d[m[0]])) d[m[0]] = []; });
-  if (typeof d.water !== 'number') d.water = 0;
+  if (typeof d.waterMl !== 'number') d.waterMl = typeof d.water === 'number' ? d.water * 250 : 0;   // older days counted glasses
+  delete d.water;
   if (typeof d.closed !== 'boolean') d.closed = false;
   if (typeof d.silent !== 'boolean') d.silent = false;
   if (!d.feel || typeof d.feel !== 'object' || Array.isArray(d.feel)) d.feel = {};
@@ -1096,11 +1114,16 @@ function renderFood() {
   h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
 
   const fd = foodDay(date);
+  const ml = fd.waterMl || 0;
+  const litres = (n) => (Math.round(n / 100) / 10).toFixed(1);
   h += '<div class="kv" style="margin-top:12px"><span class="small">Water</span>';
-  h += '<span class="row" style="gap:8px"><button class="btn sm" data-act="water-sub" aria-label="one glass less">&minus;</button>';
-  h += '<b class="num" style="font-size:15px">' + fd.water + ' of ' + WATER_GOAL + '</b>';
-  h += '<button class="btn sm" data-act="water-add" aria-label="one glass more">+</button></span></div>';
-  h += '<p class="tiny muted" style="margin:6px 0 0">Glasses of 250 ml. Eight is the aim.</p>';
+  h += '<span class="row" style="gap:8px"><button class="btn sm" data-act="water-sub" aria-label="250 ml less">&minus;</button>';
+  h += '<b class="num" style="font-size:15px">' + litres(ml) + ' of 2 L</b>';
+  h += '<button class="btn sm" data-act="water-add" aria-label="250 ml more">+</button></span></div>';
+  h += '<div class="goalbar" style="margin-top:10px"><i style="width:' + Math.max(0, Math.min(100, ml / WATER_GOAL * 100)).toFixed(1) + '%"></i></div>';
+  h += '<div class="between" style="margin-top:8px"><span class="tiny muted">' + (ml >= WATER_GOAL ? 'A full bottle and more. Done.' : 'About ' + litres(ml) + ' of your 2 litre bottle so far.') + '</span>';
+  h += '<button class="btn sm" data-act="water-bottle">Bottle done</button></div>';
+  h += '<p class="tiny muted" style="margin:8px 0 0">Two litres a day, and closer to two and a half on training days. The bottle is the measure: one full bottle is the day.</p>';
   h += '</div>';
 
   if (fd.silent) {
@@ -2785,8 +2808,21 @@ document.addEventListener('click', e => {
   if (act === 'food-day') { FOODDATE = t.dataset.date || null; renderFood(); window.scrollTo(0, 0); return; }
   if (act === 'water-add' || act === 'water-sub') {
     const d = foodDay(foodDate());
-    d.water = Math.max(0, Math.min(30, d.water + (act === 'water-add' ? 1 : -1)));
+    d.waterMl = Math.max(0, Math.min(6000, (d.waterMl || 0) + (act === 'water-add' ? 250 : -250)));
     save(); renderFood();
+    return;
+  }
+  if (act === 'water-bottle') {
+    const d = foodDay(foodDate());
+    d.waterMl = Math.min(6000, (d.waterMl || 0) + BOTTLE);
+    save(); renderFood(); toast('One bottle down');
+    return;
+  }
+  if (act === 'mv-tick') {
+    S.mv = S.mv || {};
+    const k = todayISO();
+    if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
+    save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
     return;
   }
   if (act === 'day-close') { const d = foodDay(foodDate()); d.closed = true; save(); renderFood(); toast('Day closed'); return; }

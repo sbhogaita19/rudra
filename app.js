@@ -423,7 +423,7 @@ function renderBody() {
   if (st.thisWeek !== null) {
     h += '<div class="kv"><span>7 day average</span><b class="num">' + kg(st.thisWeek) + ' kg</b></div>';
     h += '<div class="kv"><span>Week before</span><b class="num">' + (st.lastWeek !== null ? kg(st.lastWeek) + ' kg' : 'not enough yet') + '</b></div>';
-    h += '<div class="kv"><span>Change</span><b class="num">' + (st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'no') + '</b></div>';
+    h += '<div class="kv"><span>Change</span><b class="num">' + (st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet') + '</b></div>';
     const pct = Math.max(0, Math.min(100, (77.25 - st.thisWeek) / (77.25 - 65) * 100));
     h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
     h += '<div class="tiny muted">77.25 kg at the start, 65 kg the goal. ' + (st.thisWeek > 65 ? kg(st.thisWeek - 65) + ' kg to go.' : 'Goal weight reached.') + '</div>';

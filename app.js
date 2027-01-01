@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {} };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [] };
 }
 function load() {
   try {
@@ -146,6 +146,8 @@ function load() {
     if (!Array.isArray(out.favs)) out.favs = [];
     if (!Array.isArray(out.dishes)) out.dishes = [];
     if (!out.mv || typeof out.mv !== 'object') out.mv = {};
+    if (!out.plate || typeof out.plate !== 'object') out.plate = {};
+    if (!Array.isArray(out.vik)) out.vik = [];
     if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
     if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
     if (!(+out.carbs > 0)) out.carbs = 200;
@@ -314,6 +316,9 @@ function weekSummary() {
   if (wkMed) parts.push(mins(wkMed) + ' sat');
   if (jDays) parts.push('journal on ' + jDays + ' ' + (jDays === 1 ? 'day' : 'days'));
   if (parts.length) lines.push('Still: ' + parts.join(', '));
+  let pDays = 0;
+  for (let i = 0; i < 7; i++) if ((S.plate || {})[addDays(t, -i)]) pDays++;
+  if (pDays) lines.push('One plate, no seconds, kept on ' + pDays + ' of the last seven days');
   return lines.join('\n');
 }
 
@@ -603,6 +608,8 @@ function renderPlan() {
     '<li><b>Zero</b> sweets, biscuits, cakes and chocolate. Cut added sugar wherever possible.</li>' +
     '<li><b>Bread and rice</b> stay as measured sides: 1 to 2 wholemeal rotis, or 100 to 150 g cooked rice.</li>' +
     '<li><b>Protein at every meal,</b> 30 to 40 g a time. Build every plate around it first.</li>' +
+    '<li><b>Pitta-Vata:</b> warm, cooked, moist and mildly spiced. Half the plate cooked vegetables, a quarter dal, paneer, curd or soya, a quarter rice, roti or millet.</li>' +
+    '<li><b>One plate, no seconds.</b> Fill it once, eat it sitting, then stop. Fruit or water if you are hungry twenty minutes later.</li>' +
     '</ul></div>';
 
   h += '<h3>The week</h3>';
@@ -1109,6 +1116,75 @@ function weekStripHtml() {
   return h;
 }
 
+/* the dosha check: five questions on the last week, scored against his Pitta-Vata base.
+   Traditional Ayurvedic pointers only, food guidance, nothing medical and no remedies. */
+const VIK_Q = [
+  ['How has sleep been?', ['Light and broken, or the mind keeps going', 'Sound, but I wake hot or sharp', 'Deep and heavy, hard to wake']],
+  ['And digestion?', ['Gas, bloating, or up and down', 'Loose, or burning and acidic', 'Slow and heavy after eating']],
+  ['How do you feel in the weather?', ['Cold hands and feet', 'Hot, and I dislike the heat', 'Cool and clammy, or heavy']],
+  ['This week, the mood?', ['Anxious or scattered', 'Short-tempered or critical', 'Flat, dull, or holding on']],
+  ['Skin and thirst?', ['Dry skin, little thirst', 'Warm skin, very thirsty, rashes', 'Cool, moist, oily, little thirst']]
+];
+const VIK_KEY = ['v', 'p', 'k'];
+const VIK_NAME = { v: 'Vata', p: 'Pitta', k: 'Kapha' };
+const VIK_TIPS = {
+  v: ['Warm, moist and cooked: soups, dal, ghee, cooked grains, root vegetables.',
+      'Regular times, sitting down to eat. Less raw salad, dry snacks and cold drinks.'],
+  p: ['Cooler and milder: rice, cucumber, coconut, coriander, sweet fruit, water at room temperature.',
+      'Less chilli, vinegar, deep-fried food and salt.'],
+  k: ['Lighter and drier: more vegetables and pulses, warm and well spiced.',
+      'Less dairy, fried food and sweets, and a smaller dinner.']
+};
+let VIK = { on: false, i: 0, ans: [] };
+
+function vikScore(ans) {
+  const s = { v: 0, p: 0, k: 0 };
+  ans.forEach(a => { const k = VIK_KEY[a]; if (k) s[k]++; });
+  return s;
+}
+function vikTitle(s) {
+  const top = Math.max(s.v, s.p, s.k);
+  const up = VIK_KEY.filter(k => s[k] === top).map(k => VIK_NAME[k]);
+  if (up.length === 3) return 'Vata, Pitta and Kapha are all level';
+  return up.join(' and ') + (up.length > 1 ? ' are both up' : ' is up');
+}
+function vikCardHtml() {
+  let h = '<div class="card">';
+  if (VIK.on) {
+    const q = VIK_Q[VIK.i] || VIK_Q[0];
+    h += '<div class="between"><span class="small" style="font-weight:600">Where you are this week</span><span class="tiny muted">' + (VIK.i + 1) + ' of 5</span></div>';
+    h += '<p class="small" style="margin:8px 0 2px">' + q[0] + '</p>';
+    q[1].forEach((opt, j) => {
+      h += '<button class="btn" data-act="vik-answer" data-v="' + j + '" style="width:100%;justify-content:flex-start;text-align:left;margin-top:8px;padding:13px 14px;min-height:48px">' + opt + '</button>';
+    });
+    h += '<div class="between" style="margin-top:8px">';
+    h += VIK.i ? '<button class="linkish tiny" data-act="vik-back">Back</button>' : '<span></span>';
+    h += '<button class="linkish tiny" data-act="vik-cancel">Cancel</button></div>';
+    h += '</div>';
+    return h;
+  }
+  const last = (S.vik || [])[0];
+  h += '<div class="small" style="font-weight:600">Your balance</div>';
+  if (!last) {
+    h += '<p class="small" style="margin:6px 0 0">Pitta-Vata is your base. Five questions on the last week show where you actually are, and the food pointers follow the answer.</p>';
+    h += '<button class="btn sm" data-act="vik-start" style="margin-top:12px">Check my balance</button>';
+    h += '</div>';
+    return h;
+  }
+  const s = last.scores || { v: 0, p: 0, k: 0 };
+  h += '<p class="small" style="margin:6px 0 0"><b>' + vikTitle(s) + '</b> this week. Your base is still Pitta-Vata.</p>';
+  const top = Math.max(s.v, s.p, s.k);
+  const up = VIK_KEY.filter(k => s[k] === top && top > 0);
+  (up.length === 3 ? VIK_KEY : up).forEach(k => {
+    VIK_TIPS[k].forEach(t => { h += '<p class="tiny muted" style="margin:8px 0 0">' + t + '</p>'; });
+  });
+  h += '<p class="tiny muted" style="margin:10px 0 0">Traditional Ayurvedic pointers, not medical advice. They still have to fit ' + kcal(S.target) + ' kcal and ' + S.protein + ' g protein.</p>';
+  h += '<div class="between" style="margin-top:12px"><span class="tiny muted">Checked ' + pretty(last.date) + '</span>';
+  h += '<button class="linkish tiny" data-act="vik-start">Check again</button></div>';
+  h += '</div>';
+  return h;
+}
+
 function renderFood() {
   const date = foodDate(), t = todayISO();
   const tot = foodTotals(date);
@@ -1161,6 +1237,28 @@ function renderFood() {
   } else {
     h += '<div class="grid2" style="margin:12px 0 0"><button class="btn" data-act="day-close">That is everything</button><button class="btn quiet" data-act="silent-on">Nothing to log</button></div>';
   }
+
+  {
+    const pd = S.plate || (S.plate = {});
+    const kept = !!pd[date];
+    let keptN = 0;
+    for (let i = 0; i < 7; i++) if (pd[addDays(date, -i)]) keptN++;
+    h += '<div class="card">';
+    h += '<div class="small" style="font-weight:600">Your plate, once</div>';
+    h += '<p class="small" style="margin:6px 0 0">Pitta-Vata suits warm, cooked, moist and mildly spiced. Cold, dry, raw-heavy and very hot food works against you.</p>';
+    h += '<div class="where">';
+    h += '<div><strong>Half</strong><span>cooked vegetables</span></div>';
+    h += '<div><strong>A quarter</strong><span>dal, paneer, curd or soya</span></div>';
+    h += '<div><strong>A quarter</strong><span>rice, roti or millet</span></div>';
+    h += '</div>';
+    h += '<p class="tiny muted" style="margin:12px 0 0">Fill it once, eat it sitting and slowly, then stop. No seconds. Still hungry twenty minutes later: fruit, or a glass of water.</p>';
+    h += '<p class="tiny muted" style="margin:6px 0 0">Vegetarian, no eggs. Protein first on the plate, 30 to 40 g a meal, so the ' + S.protein + ' g still lands.</p>';
+    h += '<div class="between" style="margin-top:12px"><span class="tiny muted">One plate kept &middot; ' + keptN + ' of the last seven days</span>';
+    h += '<button class="btn sm' + (kept ? ' quiet' : '') + '" data-act="plate-tick">' + (kept ? 'Kept it \u2713' : 'Kept one plate') + '</button></div>';
+    h += '</div>';
+  }
+
+  h += vikCardHtml();
 
   if (!tot.kcal) h += '<p class="ringnudge" style="margin:16px 0 2px">Nothing logged yet ' + (date === t ? 'today' : 'this day') + '. Add things as you eat, and the bars fill as you go.</p>';
 
@@ -1682,6 +1780,7 @@ function feelWeekLine() {
   }
   if (!meals) return null;
   const bits = FEEL.filter(f => count[f[0]]).map(f => f[1].toLowerCase() + ' (' + count[f[0]] + ')');
+  if (!bits.length) return null;
   return 'Meals noted: ' + bits.join(', ') + ' over ' + meals + (meals === 1 ? ' meal' : ' meals');
 }
 
@@ -2003,7 +2102,7 @@ function journeyFacts() {
   const lost = Math.max(0, startW - now), togo = Math.max(0, now - goalW);
   const span = Math.max(0.1, startW - goalW);
   const pct = Math.max(0, Math.min(100, lost / span * 100));
-  let daysFood = 0, kc = 0, pr = 0, sessions = 0, sits = 0, journals = 0;
+  let daysFood = 0, kc = 0, pr = 0, sessions = 0, sits = 0, journals = 0, plateDays = 0;
   for (let i = 0; i < 7; i++) {
     const k = addDays(t, -i);
     const ft = foodTotals(k);
@@ -2011,13 +2110,14 @@ function journeyFacts() {
     if (setsDone(k).done > 0) sessions++;
     sits += medMin(k);
     if (journalFor(k).length) journals++;
+    if ((S.plate || {})[k]) plateDays++;
   }
   const year = +t.slice(0, 4);
   const yr = YEARS.find(x => x.y === year) || YEARS[0];
   return {
     latest: latest, startW: startW, goalW: goalW, now: now, lost: lost, togo: togo, pct: pct,
     daysFood: daysFood, avgK: daysFood ? Math.round(kc / daysFood) : 0, avgP: daysFood ? Math.round(pr / daysFood) : 0,
-    sessions: sessions, sits: sits, journals: journals, year: year, yr: yr
+    sessions: sessions, sits: sits, journals: journals, plateDays: plateDays, year: year, yr: yr
   };
 }
 
@@ -2413,9 +2513,10 @@ function ptContext() {
   });
   return {
     weight: kg(j.now) + ' kg, from ' + kg(j.startW) + ' down to ' + kg(j.goalW),
-    week: j.sessions + (j.sessions === 1 ? ' session' : ' sessions') + ' in the last seven days, ' + j.daysFood + (j.daysFood === 1 ? ' day' : ' days') + ' of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + (j.sits === 1 ? ' minute' : ' minutes') + ' sat',
+    week: j.sessions + (j.sessions === 1 ? ' session' : ' sessions') + ' in the last seven days, ' + j.daysFood + (j.daysFood === 1 ? ' day' : ' days') + ' of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + (j.sits === 1 ? ' minute' : ' minutes') + ' sat, one plate kept on ' + j.plateDays + ' of seven days',
     goals: goalsLine(),
     year: j.year + ': ' + j.yr.title + '. ' + j.yr.text,
+    balance: ((S.vik || [])[0] ? vikTitle((S.vik || [])[0].scores || {}) + ' this week, base Pitta-Vata' : 'Pitta-Vata, no check this week'),
     sessions: lines.length ? lines.join('\n') : 'nothing logged yet'
   };
 }
@@ -2423,10 +2524,11 @@ function ptContext() {
 function ptPrompt(note) {
   const c = ptContext();
   return 'You are his PT and nutrition coach. He is 45, in the UK, training at home and in a gym four days a week, cutting from 77 kg to 65 kg for a trip to India in 2031. He lifts at 12:00 and eats between 8:00 AM and 7:00 PM.\n\n' +
-    'Where he is:\n- Weight: ' + c.weight + '\n- The last seven days: ' + c.week + '\n- Daily goals: ' + c.goals + '\n- This year: ' + c.year + '\n- Recent sessions:\n' + c.sessions + '\n\n' +
+    'Where he is:\n- Weight: ' + c.weight + '\n- The last seven days: ' + c.week + '\n- Daily goals: ' + c.goals + '\n- This year: ' + c.year + '\n- Ayurvedic balance: ' + c.balance + '\n- Recent sessions:\n' + c.sessions + '\n\n' +
     'What he says:\n"' + note + '"\n\n' +
     'Answer as his PT. Be specific: which lift, what weight, what to eat, what to change this week, and why. Do not flatter him and do not give a long list. ' +
     'He has high blood pressure, so never suggest a max-effort lift, a one-rep max, holding his breath under a bar, or eating under ' + kcal(1700) + ' kcal. If what he says sounds like an injury, tell him to stop and see his GP.' +
+    ' He is vegetarian and eats no eggs, and follows a Pitta-Vata Ayurvedic plate: warm, cooked, moist, mildly spiced, one plate and no seconds. Keep every food suggestion inside his calorie and protein targets, and give food guidance only, never herbs, supplements or remedies.' +
     '\n\nReply with JSON only, in this shape:' +
     '\n{"advice":"two or three sentences in plain words","changes":[{"kind":"weight","exercise":"Overhead press","value":"17.5","why":"short reason"},{"kind":"swap","exercise":"Overhead press","value":"Landmine press","why":"short reason"}]}' +
     '\n"changes" holds at most two things he could accept with one tap, and may be empty. kind is "weight" (value is the kg for the next session) or "swap" (value is the exercise to do instead). ' +
@@ -2863,6 +2965,27 @@ document.addEventListener('click', e => {
     const k = todayISO();
     if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
+    return;
+  }
+  if (act === 'vik-start') { VIK = { on: true, i: 0, ans: [] }; renderFood(); return; }
+  if (act === 'vik-cancel') { VIK = { on: false, i: 0, ans: [] }; renderFood(); return; }
+  if (act === 'vik-back') { if (VIK.i > 0) VIK.i--; renderFood(); return; }
+  if (act === 'vik-answer') {
+    VIK.ans[VIK.i] = Number(t.dataset.v);
+    if (VIK.i < VIK_Q.length - 1) { VIK.i++; renderFood(); window.scrollTo(0, Math.max(0, window.scrollY)); return; }
+    const scores = vikScore(VIK.ans);
+    S.vik = S.vik || [];
+    S.vik.unshift({ date: todayISO(), scores: scores });
+    if (S.vik.length > 20) S.vik.length = 20;
+    VIK = { on: false, i: 0, ans: [] };
+    save(); renderFood(); toast(vikTitle(scores));
+    return;
+  }
+  if (act === 'plate-tick') {
+    S.plate = S.plate || {};
+    const k = foodDate();
+    if (S.plate[k]) delete S.plate[k]; else S.plate[k] = true;
+    save(); renderFood(); toast(S.plate[k] ? 'One plate, kept' : 'Taken off');
     return;
   }
   if (act === 'day-close') { const d = foodDay(foodDate()); d.closed = true; save(); renderFood(); toast('Day closed'); return; }

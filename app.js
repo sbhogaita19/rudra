@@ -304,6 +304,8 @@ function weekSummary() {
   lines.push(ups.length ? 'Up: ' + ups.join(', ') : 'No lift went up this week');
   const fl = foodWeekLine();
   if (fl) lines.push(fl);
+  const fw = feelWeekLine();
+  if (fw) lines.push(fw);
   const wkMed = medWeek();
   let jDays = 0;
   for (let i = 0; i < 7; i++) if (journalFor(addDays(t, -i)).length) jDays++;
@@ -751,6 +753,28 @@ let FOOD = null;       // the add/edit sheet
 function foodDate() { return FOODDATE || todayISO(); }
 function uid() { return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+/* one day of food: the four meals, the water, whether he has closed it,
+   whether there was nothing to log, and how each meal felt */
+const FEEL = [['light', 'Light'], ['fine', 'Comfortable'], ['heavy', 'Heavy'], ['bloated', 'Bloated']];
+const WATER_GOAL = 8;   // glasses of 250 ml
+
+function foodDay(date) {
+  if (!S.food) S.food = {};
+  if (!S.food[date]) S.food[date] = {};
+  const d = S.food[date];
+  MEALS.forEach(m => { if (!Array.isArray(d[m[0]])) d[m[0]] = []; });
+  if (typeof d.water !== 'number') d.water = 0;
+  if (typeof d.closed !== 'boolean') d.closed = false;
+  if (typeof d.silent !== 'boolean') d.silent = false;
+  if (!d.feel || typeof d.feel !== 'object' || Array.isArray(d.feel)) d.feel = {};
+  return d;
+}
+
+function feelOf(date, slot) { const d = foodDay(date); return Array.isArray(d.feel[slot]) ? d.feel[slot] : []; }
+function feelWords(list) {
+  return (list || []).map(k => (FEEL.find(f => f[0] === k) || [k, k])[1].toLowerCase()).join(', ');
+}
+
 function mealItems(date, slot) {
   const d = S.food && S.food[date];
   return (d && d[slot]) ? d[slot] : [];
@@ -1013,7 +1037,7 @@ function weekStripHtml() {
   const t = todayISO();
   const days = [];
   for (let i = 6; i >= 0; i--) days.push(addDays(t, -i));
-  const vals = days.map(k => foodTotals(k).kcal);
+  const vals = days.map(k => { const d = foodDay(k); const v = foodTotals(k).kcal; return (d.silent && !v) ? (+S.target || 0) : v; });
   const top = Math.max(S.target || 0, Math.max.apply(null, vals.concat([1])));
   let h = '<div class="card tight"><div class="between"><span class="eyebrow">The last seven days</span><span class="tiny muted">' + kcal(S.target) + ' a day</span></div>';
   h += '<div class="weekstrip">';
@@ -1070,7 +1094,22 @@ function renderFood() {
   h += '</div>';
   if (tot.bare) h += '<p class="tiny muted" style="margin:12px 0 0">' + tot.bare + (tot.bare === 1 ? ' entry has' : ' entries have') + ' calories but no macro numbers, so they count in the calories only.</p>';
   h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
+
+  const fd = foodDay(date);
+  h += '<div class="kv" style="margin-top:12px"><span class="small">Water</span>';
+  h += '<span class="row" style="gap:8px"><button class="btn sm" data-act="water-sub" aria-label="one glass less">&minus;</button>';
+  h += '<b class="num" style="font-size:15px">' + fd.water + ' of ' + WATER_GOAL + '</b>';
+  h += '<button class="btn sm" data-act="water-add" aria-label="one glass more">+</button></span></div>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">Glasses of 250 ml. Eight is the aim.</p>';
   h += '</div>';
+
+  if (fd.silent) {
+    h += '<div class="card tight note"><b style="font-weight:600">Nothing to log this day.</b><p class="tiny muted" style="margin:6px 0 0">It counts at your usual ' + kcal(S.target) + ' in the week, so the average stays honest.</p><button class="btn sm" data-act="silent-off" style="margin-top:10px">Log this day after all</button></div>';
+  } else if (fd.closed) {
+    h += '<div class="card tight"><div class="between"><span class="small">Day closed. That is the lot.</span><button class="btn sm" data-act="day-open">Reopen</button></div></div>';
+  } else {
+    h += '<div class="grid2" style="margin:12px 0 0"><button class="btn" data-act="day-close">That is everything</button><button class="btn quiet" data-act="silent-on">Nothing to log</button></div>';
+  }
 
   if (!tot.kcal) h += '<p class="ringnudge" style="margin:16px 0 2px">Nothing logged yet ' + (date === t ? 'today' : 'this day') + '. Add things as you eat, and the bars fill as you go.</p>';
 
@@ -1090,6 +1129,16 @@ function renderFood() {
       h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + esc(entryMacros(f)) + (f.src ? ' &middot; ' + esc(f.src) : '') + '</span></span>';
       h += '<span class="k num">' + kcal(f.kcal || 0) + '</span></button>';
     });
+    if (items.length) {
+      const fl = feelOf(date, slot);
+      h += '<div class="chips" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">';
+      h += '<span class="tiny muted" style="margin-right:2px">How it felt</span>';
+      FEEL.forEach(f => {
+        const on = fl.indexOf(f[0]) >= 0;
+        h += '<button class="chip' + (on ? ' gold' : '') + '" data-act="feel-tick" data-slot="' + slot + '" data-k="' + f[0] + '">' + f[1] + '</button>';
+      });
+      h += '</div>';
+    }
     if (yItems.length) {
       h += '<button class="linkish tiny" data-act="food-repeat" data-slot="' + slot + '" style="margin-top:10px">Same as yesterday' + (items.length ? ' (' + yItems.length + ')' : '') + '</button>';
     }
@@ -1565,6 +1614,24 @@ function repeatMeal(slot) {
     S.food[date][slot] = (S.food[date][slot] || []).filter(f => ids.indexOf(f.id) < 0);
     save(); renderFood();
   });
+}
+
+function feelWeekLine() {
+  const t = todayISO();
+  const count = {};
+  let meals = 0;
+  for (let i = 0; i < 7; i++) {
+    const k = addDays(t, -i), d = foodDay(k);
+    Object.keys(d.feel).forEach(slot => {
+      const list = d.feel[slot];
+      if (!Array.isArray(list) || !list.length) return;
+      meals++;
+      list.forEach(x => { count[x] = (count[x] || 0) + 1; });
+    });
+  }
+  if (!meals) return null;
+  const bits = FEEL.filter(f => count[f[0]]).map(f => f[1].toLowerCase() + ' ' + count[f[0]]);
+  return 'Meals noted: ' + bits.join(', ') + ' over ' + meals + (meals === 1 ? ' meal' : ' meals');
 }
 
 function foodWeekLine() {
@@ -2716,6 +2783,25 @@ document.addEventListener('click', e => {
   if (act === 'food-del') { delFood(); return; }
   if (act === 'food-repeat') { repeatMeal(t.dataset.slot); return; }
   if (act === 'food-day') { FOODDATE = t.dataset.date || null; renderFood(); window.scrollTo(0, 0); return; }
+  if (act === 'water-add' || act === 'water-sub') {
+    const d = foodDay(foodDate());
+    d.water = Math.max(0, Math.min(30, d.water + (act === 'water-add' ? 1 : -1)));
+    save(); renderFood();
+    return;
+  }
+  if (act === 'day-close') { const d = foodDay(foodDate()); d.closed = true; save(); renderFood(); toast('Day closed'); return; }
+  if (act === 'day-open') { const d = foodDay(foodDate()); d.closed = false; save(); renderFood(); return; }
+  if (act === 'silent-on') { const d = foodDay(foodDate()); d.silent = true; save(); renderFood(); toast('Nothing to log'); return; }
+  if (act === 'silent-off') { const d = foodDay(foodDate()); d.silent = false; save(); renderFood(); return; }
+  if (act === 'feel-tick') {
+    const date = foodDate(), slot = t.dataset.slot, key = t.dataset.k;
+    const d = foodDay(date);
+    const cur = Array.isArray(d.feel[slot]) ? d.feel[slot] : [];
+    d.feel[slot] = cur.indexOf(key) >= 0 ? cur.filter(x => x !== key) : cur.concat([key]);
+    if (!d.feel[slot].length) delete d.feel[slot];
+    save(); renderFood();
+    return;
+  }
   if (act === 'food-online') { foodSearchOnline(FOOD ? FOOD.q : ''); return; }
   if (act === 'online-pick') {
     if (!FOOD || !FOOD.onlineList) return;

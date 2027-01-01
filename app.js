@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [] };
 }
 function load() {
   try {
@@ -142,6 +142,12 @@ function load() {
     if (!Array.isArray(out.journal)) out.journal = [];
     if (!out.walks || typeof out.walks !== 'object') out.walks = {};
     if (!Array.isArray(out.found)) out.found = [];
+    if (!Array.isArray(out.pt)) out.pt = [];
+    if (!(+out.carbs > 0)) out.carbs = 200;
+    if (!(+out.fat > 0)) out.fat = 60;
+    if (!(+out.fibre > 0)) out.fibre = 30;
+    if (!(+out.startKg > 0)) out.startKg = 77.25;
+    if (!(+out.goalKg > 0)) out.goalKg = 65;
     return out;
   } catch (e) { return blank(); }
 }
@@ -362,6 +368,8 @@ function renderToday() {
     h += '<div class="card tight note">Your plan starts Monday 4 January, with Push + Pull-Ups. Nothing to prove today. When you are ready, put your starting weights in and the first session will be waiting.</div>';
   }
 
+  h += journeyCard();
+
   h += ringsCard(t, true);
 
   h += '<div class="days">';
@@ -533,6 +541,8 @@ function renderPlan() {
   h += '<div class="kv" style="display:block"><b>No crash dieting</b><div class="small muted" style="margin-top:2px">At 45 there is time. Keep losing 0.4 to 0.5 kg a week.</div></div>';
   h += '</div>';
 
+  h += '<h3>The years to India</h3>' + yearsHtml(+todayISO().slice(0, 4));
+
   h += '<h3>The trishul</h3><div class="card">' +
     '<div class="exname">A trishul on your back</div>' +
     '<div class="small muted" style="margin-top:6px">For Goa and India, 2031. Build the back first: wide, V-shaped and lean enough that the lines sit clean. Book the ink at least two months before the trip so it heals before the Goa sun.</div>' +
@@ -604,128 +614,128 @@ function renderPlan() {
 const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
 
 const STAPLES = [
-  // name, kcal per 100 g, protein per 100 g, a home portion in grams, what that portion is called
-  ['Masala chai (milk + sugar)', 35, 1.7, 300, 'cup'],
-  ['Tea with milk', 12, 0.8, 250, 'mug'],
-  ['Chai, no sugar', 22, 1.3, 150, 'cup'],
-  ['Coffee with milk', 30, 2, 250, 'mug'],
-  ['Milk, semi-skimmed', 47, 3.5, 250, 'glass'],
-  ['Oat milk', 45, 0.3, 250, 'glass'],
-  ['Oats, dry', 389, 17, 40, 'bowl'],
-  ['Porridge made with milk', 110, 4.8, 250, 'bowl'],
-  ['Weetabix', 362, 12, 19, 'biscuit'],
-  ['Cornflakes', 378, 7, 30, 'bowl'],
-  ['Muesli', 370, 10, 45, 'bowl'],
-  ['Granola', 450, 10, 45, 'bowl'],
-  ['Egg, boiled', 143, 12.6, 50, 'egg'],
-  ['Egg, fried', 196, 13.6, 55, 'egg'],
-  ['Omelette, 2 eggs', 155, 11, 120, 'omelette'],
-  ['Roti / chapati', 300, 9, 40, 'roti'],
-  ['Phulka (no ghee)', 260, 9, 30, 'phulka'],
-  ['Roti with ghee', 340, 8.5, 45, 'roti'],
-  ['Paratha, plain', 320, 7, 60, 'paratha'],
-  ['Aloo paratha', 260, 6, 100, 'paratha'],
-  ['Naan', 300, 9, 90, 'naan'],
-  ['Wholemeal bread', 247, 13, 40, 'slice'],
-  ['White bread', 250, 9, 36, 'slice'],
-  ['Toast with butter', 330, 8, 45, 'slice'],
-  ['Rice, cooked', 130, 2.7, 180, 'medium bowl'],
-  ['Brown rice, cooked', 123, 2.7, 180, 'bowl'],
-  ['Basmati rice, dry', 350, 8, 75, 'portion'],
-  ['Jeera rice', 150, 3, 180, 'bowl'],
-  ['Vegetable pulao', 150, 3, 200, 'plate'],
-  ['Vegetable biryani', 160, 3.5, 250, 'plate'],
-  ['Dal, plain', 100, 6, 200, 'bowl'],
-  ['Dal tadka', 110, 5.5, 200, 'bowl'],
-  ['Chana masala', 140, 6.5, 200, 'bowl'],
-  ['Rajma', 120, 6, 200, 'bowl'],
-  ['Kadhi', 85, 3, 200, 'bowl'],
-  ['Sambar', 65, 3, 200, 'bowl'],
-  ['Rasam', 30, 1, 200, 'bowl'],
-  ['Aloo gobi', 95, 2.3, 150, 'bowl'],
-  ['Bhindi sabzi', 100, 2.2, 150, 'bowl'],
-  ['Mixed vegetable sabzi', 90, 2.5, 150, 'bowl'],
-  ['Palak paneer', 150, 7, 200, 'bowl'],
-  ['Matar paneer', 160, 7.5, 200, 'bowl'],
-  ['Paneer butter masala', 220, 8, 200, 'bowl'],
-  ['Paneer tikka', 230, 15, 150, 'portion'],
-  ['Raita', 60, 3, 100, 'small bowl'],
-  ['Dahi (plain yogurt)', 61, 3.5, 125, 'small bowl'],
-  ['Lassi, sweet', 90, 3, 250, 'glass'],
-  ['Chaas (buttermilk)', 25, 1.5, 250, 'glass'],
-  ['Idli', 130, 4, 40, 'idli'],
-  ['Dosa, plain', 170, 4, 80, 'dosa'],
-  ['Masala dosa', 180, 4, 180, 'dosa'],
-  ['Upma', 150, 3.5, 200, 'bowl'],
-  ['Poha', 160, 3, 200, 'plate'],
-  ['Khichdi', 120, 4.5, 250, 'bowl'],
-  ['Uttapam', 170, 4.5, 120, 'uttapam'],
-  ['Pav bhaji', 150, 3.5, 250, 'plate with 2 pav'],
-  ['Chole bhature', 280, 7, 300, 'plate'],
-  ['Samosa, vegetable', 260, 4.5, 80, 'samosa'],
-  ['Pakora, vegetable', 280, 6, 30, 'pakora'],
-  ['Dhokla', 160, 6, 50, 'piece'],
-  ['Besan chilla', 190, 9, 70, 'chilla'],
-  ['Papad, roasted', 370, 25, 12, 'papad'],
-  ['Chivda / namkeen', 480, 10, 30, 'small bowl'],
-  ['Kheer', 140, 4, 150, 'bowl'],
-  ['Gulab jamun', 330, 4, 40, 'piece'],
-  ['Jalebi', 400, 2, 30, 'piece'],
-  ['Potato, boiled', 87, 1.9, 175, 'medium potato'],
-  ['Jacket potato', 93, 2.5, 180, 'medium potato'],
-  ['Sweet potato, baked', 86, 1.6, 180, 'medium'],
-  ['Chips, oven', 160, 2.5, 150, 'portion'],
-  ['Peas, frozen', 81, 5.4, 80, 'heaped spoon'],
-  ['Spinach', 23, 2.9, 30, 'handful'],
-  ['Mixed vegetables, frozen', 65, 3.3, 80, 'portion'],
-  ['Broccoli', 34, 2.8, 80, 'portion'],
-  ['Cucumber', 15, 0.7, 100, 'quarter cucumber'],
-  ['Tomato', 18, 0.9, 120, 'medium tomato'],
-  ['Onion', 40, 1.1, 150, 'medium onion'],
-  ['Avocado', 160, 2, 70, 'half avocado'],
-  ['Banana', 89, 1.1, 120, 'medium banana'],
-  ['Apple', 52, 0.3, 180, 'medium apple'],
-  ['Orange', 47, 0.9, 130, 'orange'],
-  ['Pear', 57, 0.4, 170, 'pear'],
-  ['Grapes', 69, 0.7, 80, 'handful'],
-  ['Strawberries', 32, 0.7, 80, 'handful'],
-  ['Mango', 60, 0.8, 150, 'half mango'],
-  ['Blueberries', 57, 0.7, 80, 'handful'],
-  ['Dates', 280, 2.5, 8, 'date'],
-  ['Almonds', 579, 21, 28, 'small handful'],
-  ['Walnuts', 654, 15, 28, 'small handful'],
-  ['Cashews', 553, 18, 28, 'small handful'],
-  ['Peanuts', 567, 26, 28, 'small handful'],
-  ['Peanut butter', 588, 25, 16, 'tbsp'],
-  ['Whey protein', 383, 80, 30, 'scoop'],
-  ['Protein bar', 360, 30, 60, 'bar'],
-  ['Chickpeas, dry', 364, 19, 50, 'portion'],
-  ['Chana dal, dry', 360, 20, 50, 'portion'],
-  ['Moong dal, dry', 347, 24, 50, 'portion'],
-  ['Toor dal, dry', 343, 22, 50, 'portion'],
-  ['Kidney beans, cooked', 127, 8.7, 80, 'heaped spoon'],
-  ['Baked beans', 80, 4.7, 200, 'half tin'],
-  ['Hummus', 166, 8, 30, '2 tbsp'],
-  ['Pasta, cooked', 150, 5.5, 200, 'plate'],
-  ['Pizza, margherita', 250, 11, 100, 'slice'],
-  ['Cheese sandwich', 280, 12, 130, 'sandwich'],
-  ['Tomato soup', 55, 0.9, 300, 'bowl'],
-  ['Ghee', 900, 0, 13, 'tbsp'],
-  ['Butter', 717, 0.9, 10, 'tsp'],
-  ['Olive oil', 884, 0, 14, 'tbsp'],
-  ['Sunflower or mustard oil', 884, 0, 14, 'tbsp'],
-  ['Sugar', 400, 0, 4, 'tsp'],
-  ['Jam', 250, 0.4, 15, 'tbsp'],
-  ['Digestive biscuit', 480, 7, 15, 'biscuit'],
-  ['Rich tea biscuit', 450, 7, 8, 'biscuit'],
-  ['Crisps', 530, 6, 25, 'bag'],
-  ['Milk chocolate', 530, 7.5, 25, '4 squares'],
-  ['Cake, sponge', 380, 5, 60, 'slice'],
-  ['Cola', 42, 0, 330, 'can'],
-  ['Orange juice', 45, 0.7, 200, 'glass'],
-  ['Beer', 43, 0.5, 568, 'pint'],
-  ['Wine', 85, 0.1, 175, 'glass']
-].map(s => ({ name: s[0], k: s[1], p: s[2], serve: s[3], label: s[4] }));
+  // name, kcal, protein, fat, carbs, fibre (all per 100 g), a home portion in grams, what that portion is called
+  ['Masala chai (milk + sugar)', 35, 1.7, 1.2, 4.6, 0, 300, 'cup'],
+  ['Tea with milk', 12, 0.8, 0.4, 1.4, 0, 250, 'mug'],
+  ['Chai, no sugar', 22, 1.3, 1, 1.8, 0, 150, 'cup'],
+  ['Coffee with milk', 30, 2, 1.4, 2.6, 0, 250, 'mug'],
+  ['Milk, semi-skimmed', 47, 3.5, 1.7, 4.8, 0, 250, 'glass'],
+  ['Oat milk', 45, 0.3, 1.5, 6.7, 0.8, 250, 'glass'],
+  ['Oats, dry', 389, 17, 7, 66, 10, 40, 'bowl'],
+  ['Porridge made with milk', 110, 4.8, 3.2, 14, 1.7, 250, 'bowl'],
+  ['Weetabix', 362, 12, 2, 69, 10, 19, 'biscuit'],
+  ['Cornflakes', 378, 7, 0.9, 84, 3, 30, 'bowl'],
+  ['Muesli', 370, 10, 6, 64, 8, 45, 'bowl'],
+  ['Granola', 450, 10, 15, 62, 6, 45, 'bowl'],
+  ['Egg, boiled', 143, 12.6, 9.5, 0.7, 0, 50, 'egg'],
+  ['Egg, fried', 196, 13.6, 14.8, 0.6, 0, 55, 'egg'],
+  ['Omelette, 2 eggs', 155, 11, 11.5, 0.5, 0, 120, 'omelette'],
+  ['Roti / chapati', 300, 9, 7, 50, 7, 40, 'roti'],
+  ['Phulka (no ghee)', 260, 9, 2.5, 50, 7, 30, 'phulka'],
+  ['Roti with ghee', 340, 8.5, 11, 48, 6, 45, 'roti'],
+  ['Paratha, plain', 320, 7, 13, 44, 6, 60, 'paratha'],
+  ['Aloo paratha', 260, 6, 10, 36, 4, 100, 'paratha'],
+  ['Naan', 300, 9, 6, 52, 2.5, 90, 'naan'],
+  ['Wholemeal bread', 247, 13, 3.5, 37, 6, 40, 'slice'],
+  ['White bread', 250, 9, 3, 49, 2.5, 36, 'slice'],
+  ['Toast with butter', 330, 8, 11, 47, 3, 45, 'slice'],
+  ['Rice, cooked', 130, 2.7, 0.3, 28, 0.4, 180, 'medium bowl'],
+  ['Brown rice, cooked', 123, 2.7, 1, 23, 1.8, 180, 'bowl'],
+  ['Basmati rice, dry', 350, 8, 0.9, 78, 1.2, 75, 'portion'],
+  ['Jeera rice', 150, 3, 3.5, 26, 0.8, 180, 'bowl'],
+  ['Vegetable pulao', 150, 3, 4, 25, 1.5, 200, 'plate'],
+  ['Vegetable biryani', 160, 3.5, 5, 25, 1.6, 250, 'plate'],
+  ['Dal, plain', 100, 6, 1.5, 14, 3.5, 200, 'bowl'],
+  ['Dal tadka', 110, 5.5, 4, 12, 3.2, 200, 'bowl'],
+  ['Chana masala', 140, 6.5, 5, 17, 5, 200, 'bowl'],
+  ['Rajma', 120, 6, 3.5, 16, 5, 200, 'bowl'],
+  ['Kadhi', 85, 3, 4, 8, 0.8, 200, 'bowl'],
+  ['Sambar', 65, 3, 2, 8, 2.2, 200, 'bowl'],
+  ['Rasam', 30, 1, 1, 4, 1, 200, 'bowl'],
+  ['Aloo gobi', 95, 2.3, 4.5, 11, 2.6, 150, 'bowl'],
+  ['Bhindi sabzi', 100, 2.2, 6, 9, 3, 150, 'bowl'],
+  ['Mixed vegetable sabzi', 90, 2.5, 5, 8, 2.8, 150, 'bowl'],
+  ['Palak paneer', 150, 7, 11, 5, 2, 200, 'bowl'],
+  ['Matar paneer', 160, 7.5, 11, 8, 3, 200, 'bowl'],
+  ['Paneer butter masala', 220, 8, 18, 6, 1.5, 200, 'bowl'],
+  ['Paneer tikka', 230, 15, 17, 5, 0.5, 150, 'portion'],
+  ['Raita', 60, 3, 3, 4, 0.5, 100, 'small bowl'],
+  ['Dahi (plain yogurt)', 61, 3.5, 3.3, 4.7, 0, 125, 'small bowl'],
+  ['Lassi, sweet', 90, 3, 2.5, 14, 0, 250, 'glass'],
+  ['Chaas (buttermilk)', 25, 1.5, 1, 2.5, 0, 250, 'glass'],
+  ['Idli', 130, 4, 0.4, 28, 1.5, 40, 'idli'],
+  ['Dosa, plain', 170, 4, 5, 26, 1.5, 80, 'dosa'],
+  ['Masala dosa', 180, 4, 7, 25, 2, 180, 'dosa'],
+  ['Upma', 150, 3.5, 5, 22, 2.5, 200, 'bowl'],
+  ['Poha', 160, 3, 4.5, 27, 1.5, 200, 'plate'],
+  ['Khichdi', 120, 4.5, 2.5, 19, 2.5, 250, 'bowl'],
+  ['Uttapam', 170, 4.5, 5, 26, 1.6, 120, 'uttapam'],
+  ['Pav bhaji', 150, 3.5, 6, 20, 3, 250, 'plate with 2 pav'],
+  ['Chole bhature', 280, 7, 14, 32, 5, 300, 'plate'],
+  ['Samosa, vegetable', 260, 4.5, 14, 30, 3, 80, 'samosa'],
+  ['Pakora, vegetable', 280, 6, 17, 24, 4, 30, 'pakora'],
+  ['Dhokla', 160, 6, 3, 26, 2, 50, 'piece'],
+  ['Besan chilla', 190, 9, 7, 22, 4, 70, 'chilla'],
+  ['Papad, roasted', 370, 25, 6, 55, 6, 12, 'papad'],
+  ['Chivda / namkeen', 480, 10, 24, 56, 4, 30, 'small bowl'],
+  ['Kheer', 140, 4, 4, 22, 0.3, 150, 'bowl'],
+  ['Gulab jamun', 330, 4, 12, 50, 0.5, 40, 'piece'],
+  ['Jalebi', 400, 2, 14, 65, 0.3, 30, 'piece'],
+  ['Potato, boiled', 87, 1.9, 0.1, 20, 1.8, 175, 'medium potato'],
+  ['Jacket potato', 93, 2.5, 0.1, 21, 2.2, 180, 'medium potato'],
+  ['Sweet potato, baked', 86, 1.6, 0.1, 20, 3, 180, 'medium'],
+  ['Chips, oven', 160, 2.5, 5, 25, 2.5, 150, 'portion'],
+  ['Peas, frozen', 81, 5.4, 0.4, 14, 5.5, 80, 'heaped spoon'],
+  ['Spinach', 23, 2.9, 0.4, 3.6, 2.2, 30, 'handful'],
+  ['Mixed vegetables, frozen', 65, 3.3, 0.6, 10, 3.5, 80, 'portion'],
+  ['Broccoli', 34, 2.8, 0.4, 7, 2.6, 80, 'portion'],
+  ['Cucumber', 15, 0.7, 0.1, 3.6, 0.5, 100, 'quarter cucumber'],
+  ['Tomato', 18, 0.9, 0.2, 3.9, 1.2, 120, 'medium tomato'],
+  ['Onion', 40, 1.1, 0.1, 9.3, 1.7, 150, 'medium onion'],
+  ['Avocado', 160, 2, 15, 9, 7, 70, 'half avocado'],
+  ['Banana', 89, 1.1, 0.3, 23, 2.6, 120, 'medium banana'],
+  ['Apple', 52, 0.3, 0.2, 14, 2.4, 180, 'medium apple'],
+  ['Orange', 47, 0.9, 0.1, 12, 2.4, 130, 'orange'],
+  ['Pear', 57, 0.4, 0.1, 15, 3.1, 170, 'pear'],
+  ['Grapes', 69, 0.7, 0.2, 18, 0.9, 80, 'handful'],
+  ['Strawberries', 32, 0.7, 0.3, 7.7, 2, 80, 'handful'],
+  ['Mango', 60, 0.8, 0.4, 15, 1.6, 150, 'half mango'],
+  ['Blueberries', 57, 0.7, 0.3, 14, 2.4, 80, 'handful'],
+  ['Dates', 280, 2.5, 0.4, 75, 8, 8, 'date'],
+  ['Almonds', 579, 21, 50, 22, 12.5, 28, 'small handful'],
+  ['Walnuts', 654, 15, 65, 14, 6.7, 28, 'small handful'],
+  ['Cashews', 553, 18, 44, 30, 3.3, 28, 'small handful'],
+  ['Peanuts', 567, 26, 49, 16, 8.5, 28, 'small handful'],
+  ['Peanut butter', 588, 25, 50, 20, 6, 16, 'tbsp'],
+  ['Whey protein', 383, 80, 6, 6, 0, 30, 'scoop'],
+  ['Protein bar', 360, 30, 12, 35, 5, 60, 'bar'],
+  ['Chickpeas, dry', 364, 19, 6, 61, 17, 50, 'portion'],
+  ['Chana dal, dry', 360, 20, 5, 60, 11, 50, 'portion'],
+  ['Moong dal, dry', 347, 24, 1.2, 63, 16, 50, 'portion'],
+  ['Toor dal, dry', 343, 22, 1.7, 62, 15, 50, 'portion'],
+  ['Kidney beans, cooked', 127, 8.7, 0.5, 22, 6.4, 80, 'heaped spoon'],
+  ['Baked beans', 80, 4.7, 0.5, 13, 3.7, 200, 'half tin'],
+  ['Hummus', 166, 8, 10, 14, 6, 30, '2 tbsp'],
+  ['Pasta, cooked', 150, 5.5, 1, 30, 1.8, 200, 'plate'],
+  ['Pizza, margherita', 250, 11, 10, 28, 2.3, 100, 'slice'],
+  ['Cheese sandwich', 280, 12, 12, 30, 2, 130, 'sandwich'],
+  ['Tomato soup', 55, 0.9, 2.5, 6, 1, 300, 'bowl'],
+  ['Ghee', 900, 0, 100, 0, 0, 13, 'tbsp'],
+  ['Butter', 717, 0.9, 81, 0.1, 0, 10, 'tsp'],
+  ['Olive oil', 884, 0, 100, 0, 0, 14, 'tbsp'],
+  ['Sunflower or mustard oil', 884, 0, 100, 0, 0, 14, 'tbsp'],
+  ['Sugar', 400, 0, 0, 100, 0, 4, 'tsp'],
+  ['Jam', 250, 0.4, 0.1, 60, 1, 15, 'tbsp'],
+  ['Digestive biscuit', 480, 7, 22, 62, 3.5, 15, 'biscuit'],
+  ['Rich tea biscuit', 450, 7, 14, 73, 2.5, 8, 'biscuit'],
+  ['Crisps', 530, 6, 34, 50, 4, 25, 'bag'],
+  ['Milk chocolate', 530, 7.5, 30, 58, 2, 25, '4 squares'],
+  ['Cake, sponge', 380, 5, 17, 52, 1, 60, 'slice'],
+  ['Cola', 42, 0, 0, 10.6, 0, 330, 'can'],
+  ['Orange juice', 45, 0.7, 0.1, 10, 0.2, 200, 'glass'],
+  ['Beer', 43, 0.5, 0, 3.6, 0, 568, 'pint'],
+  ['Wine', 85, 0.1, 0, 2.6, 0, 175, 'glass']
+].map(s => ({ name: s[0], k: s[1], p: s[2], f: s[3], c: s[4], b: s[5], serve: s[6], label: s[7] }));
 
 let FOODDATE = null;   // the day open on the Food tab
 let FOOD = null;       // the add/edit sheet
@@ -738,44 +748,92 @@ function mealItems(date, slot) {
   return (d && d[slot]) ? d[slot] : [];
 }
 
+/* one rounding rule for the whole food side */
+function r0(n) { return Math.round(+n || 0); }
+function r1(n) { return Math.round((+n || 0) * 10) / 10; }
+
 function foodTotals(date) {
-  let kc = 0, pr = 0;
-  MEALS.forEach(m => mealItems(date, m[0]).forEach(f => { kc += f.kcal || 0; pr += f.protein || 0; }));
-  return { kcal: Math.round(kc), protein: Math.round(pr * 10) / 10 };
+  let kc = 0, pr = 0, fa = 0, ca = 0, fi = 0, bare = 0, n = 0;
+  MEALS.forEach(m => mealItems(date, m[0]).forEach(f => {
+    kc += +f.kcal || 0; pr += +f.protein || 0; fa += +f.fat || 0; ca += +f.carbs || 0; fi += +f.fibre || 0;
+    n++;
+    if (!(+f.protein > 0 || +f.fat > 0 || +f.carbs > 0 || +f.fibre > 0)) bare++;
+  }));
+  return { kcal: r0(kc), protein: r1(pr), fat: r1(fa), carbs: r1(ca), fibre: r1(fi), bare: bare, n: n };
 }
 
-/* his own foods first: everything he has logged before, most recent first */
+/* the words he might use for the same food, so "curd" finds the dahi and "chawal" finds the rice */
+const ALIAS = {
+  curd: ['dahi', 'yogurt'], curds: ['dahi'], dahi: ['yogurt'], yoghurt: ['yogurt'], yogurt: ['yoghurt'],
+  chawal: ['rice'], roti: ['chapati', 'phulka'], chapati: ['roti'], phulka: ['roti'], parata: ['paratha'],
+  daal: ['dal'], dhal: ['dal'], subzi: ['sabzi'], sabzi: ['vegetable'], bhaji: ['sabzi'],
+  anda: ['egg'], chai: ['tea'], tea: ['chai'], namkeen: ['chivda'], tarka: ['tadka'],
+  protein: ['whey'], scoop: ['whey'], pint: ['beer'], can: ['cola'], oj: ['orange juice'],
+  sabji: ['sabzi'], murgi: ['chicken'], doodh: ['milk'], paneer: ['paneer']
+};
+
+function foodWords(s) { return String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean); }
+
+function foodMatch(name, q) {
+  const words = foodWords(name);
+  if (!words.length) return false;
+  const qs = foodWords(q);
+  if (!qs.length) return true;
+  return qs.every(w => {
+    const alts = [w].concat(ALIAS[w] || []);
+    return alts.some(a => words.some(x => x.indexOf(a) === 0));
+  });
+}
+
+/* names that start with what he typed come first: "dal t" is dal tadka before toor dal */
+function foodScore(name, q) {
+  const words = foodWords(name), qs = foodWords(q);
+  if (!qs.length) return 1;
+  let s = 0;
+  qs.forEach(w => {
+    const alts = [w].concat(ALIAS[w] || []);
+    if (alts.some(a => words[0].indexOf(a) === 0)) s += 6;
+    else if (alts.some(a => words.some(x => x.indexOf(a) === 0))) s += 3;
+    else s += 1;
+  });
+  return s - Math.min(4, Math.max(0, words.length - qs.length) * 0.5);
+}
+
+/* his own foods first: everything he has logged before, most recent first,
+   then the packets he has scanned, then the staples table */
 function recentFoods() {
   const out = [], seen = {};
   const dates = Object.keys(S.food || {}).sort().reverse();
   for (let i = 0; i < dates.length; i++) {
-    const d = dates[i];
     for (let m = 0; m < MEALS.length; m++) {
-      const list = mealItems(d, MEALS[m][0]);
+      const list = mealItems(dates[i], MEALS[m][0]);
       for (let j = list.length - 1; j >= 0; j--) {
         const f = list[j], key = String(f.name || '').toLowerCase();
         if (!key || seen[key]) continue;
         seen[key] = 1;
-        if (typeof f.k === 'number') out.push({ name: f.name, k: f.k, p: f.p, serve: f.grams || f.serve || 100, label: f.label || 'portion', mine: true });
-        else out.push({ name: f.name, fixed: true, kcal: f.kcal, protein: f.protein, mine: true });
+        if (f.base) out.push(Object.assign({}, f.base, { mine: true }));
+        else if (typeof f.k === 'number') out.push({ name: f.name, k: f.k, p: f.p, f: f.f, c: f.c, b: f.b, serve: f.grams || f.serve || 100, label: f.label || 'portion', mine: true });
+        else out.push({ name: f.name, fixed: true, kcal: f.kcal, protein: f.protein, fat: f.fat, carbs: f.carbs, fibre: f.fibre, mine: true });
       }
     }
   }
   return out.slice(0, 40);
 }
 
-function foodMatch(name, q) {
-  if (!q) return true;
-  const words = String(name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return q.split(/\s+/).filter(Boolean).every(w => words.some(x => x.indexOf(w) === 0));
-}
-
 function foodSuggestions(q) {
-  const query = String(q || '').trim().toLowerCase();
+  const query = String(q || '').trim();
   const out = [], seen = {};
-  const push = c => { const key = String(c.name).toLowerCase(); if (seen[key]) return; seen[key] = 1; out.push(c); };
-  recentFoods().filter(c => foodMatch(c.name, query)).forEach(push);
-  STAPLES.filter(s => foodMatch(s.name, query)).forEach(push);
+  const push = c => {
+    const key = String(c.name || '').toLowerCase();
+    if (!key || seen[key]) return;
+    if (query && !foodMatch(c.name, query)) return;
+    seen[key] = 1;
+    out.push(Object.assign({}, c, { score: foodScore(c.name, query) }));
+  };
+  recentFoods().forEach(push);
+  (S.found || []).forEach(push);
+  STAPLES.forEach(push);
+  out.sort((a, b) => ((b.mine ? 1 : 0) - (a.mine ? 1 : 0)) || (b.score - a.score));
   return out.slice(0, 8);
 }
 
@@ -785,11 +843,35 @@ function amountLabel(c, g) {
   if (Math.abs(g - serve) < 0.5) return '1 ' + lab;
   const n = g / serve;
   if (Math.abs(n - Math.round(n)) < 0.02 && Math.round(n) > 1) return Math.round(n) + ' x ' + lab;
+  if (Math.abs(n - 0.5) < 0.02) return 'half ' + lab;
   return Math.round(g) + ' g';
 }
 
+/* everything is kept per 100 g and scaled by the grams he ate, so the same plate
+   always gives the same numbers, whichever way it was added */
 function candMacros(c, g) {
-  return { kcal: Math.round((c.k || 0) * g / 100), protein: Math.round((c.p || 0) * g / 100 * 10) / 10 };
+  const x = (+g || 0) / 100;
+  return { kcal: r0((+c.k || 0) * x), protein: r1((+c.p || 0) * x), fat: r1((+c.f || 0) * x), carbs: r1((+c.c || 0) * x), fibre: r1((+c.b || 0) * x) };
+}
+
+/* the macros behind one entry, as plain facts. An AI estimate says "about" */
+function entryMacros(f) {
+  const pre = f.ai ? 'about ' : '';
+  const bits = [];
+  if (+f.protein > 0) bits.push(pre + r0(f.protein) + ' g protein');
+  if (+f.carbs > 0) bits.push(pre + r0(f.carbs) + ' g carbs');
+  if (+f.fat > 0) bits.push(pre + r0(f.fat) + ' g fat');
+  if (+f.fibre > 0) bits.push(pre + r0(f.fibre) + ' g fibre');
+  return bits.join(' \u00b7 ') || (+f.kcal > 0 ? 'no macro numbers' : '');
+}
+
+/* what the plate added up to, against his goals */
+function goalLine(tot) {
+  const bits = [r0(tot.protein) + ' of ' + S.protein + ' g protein'];
+  if (S.carbs) bits.push(r0(tot.carbs) + ' of ' + S.carbs + ' g carbs');
+  if (S.fat) bits.push(r0(tot.fat) + ' of ' + S.fat + ' g fat');
+  if (S.fibre) bits.push(r0(tot.fibre) + ' of ' + S.fibre + ' g fibre');
+  return bits.join(' \u00b7 ') + (tot.bare ? ' \u00b7 ' + tot.bare + (tot.bare === 1 ? ' entry' : ' entries') + ' without macro numbers' : '');
 }
 
 /* ---------- barcode ----------
@@ -846,7 +928,10 @@ function packetFrom(j) {
   let packet = 0;
   const qty = String(pr.product_quantity || pr.quantity || '').match(/(\d+(?:\.\d+)?)\s*(g|ml)\b/i);
   if (qty && Number(qty[1]) > 0 && Number(qty[1]) <= 2000) packet = Math.round(Number(qty[1]));
-  return { name: name + (brand ? ' (' + brand + ')' : ''), k: Math.round(k), p: Math.round((p > 0 ? p : 0) * 10) / 10, serve: 100, label: '100 g', packet: packet, src: 'Open Food Facts' };
+  const num = v => (Number(v) > 0 ? Math.round(Number(v) * 10) / 10 : 0);
+  return { name: name + (brand ? ' (' + brand + ')' : ''), k: Math.round(k), p: num(p),
+    f: num(nu['fat_100g']), c: num(nu['carbohydrates_100g']), b: num(nu['fiber_100g'] || nu['fibre_100g']),
+    serve: 100, label: '100 g', packet: packet, src: 'Open Food Facts' };
 }
 
 async function lookupBarcode(code) {
@@ -899,16 +984,62 @@ async function lookupBarcode(code) {
   renderFoodSheet();
 }
 
+/* an add is easy to take back, so nothing he does in a hurry sticks */
+function undoBar(msg, fn) {
+  Array.from(document.querySelectorAll('.undo')).forEach(x => x.remove());
+  const u = document.createElement('div');
+  u.className = 'undo';
+  u.setAttribute('role', 'status');
+  u.innerHTML = '<span>' + esc(msg) + '</span><button type="button">Undo</button>';
+  document.body.appendChild(u);
+  u.querySelector('button').onclick = () => { u.remove(); fn(); };
+  setTimeout(() => { if (u.parentNode) u.remove(); }, 6000);
+}
+
 /* ---------- the Food tab ---------- */
+
+/* the last seven days, as small columns, so he can see the shape of the week */
+function weekStripHtml() {
+  const t = todayISO();
+  const days = [];
+  for (let i = 6; i >= 0; i--) days.push(addDays(t, -i));
+  const vals = days.map(k => foodTotals(k).kcal);
+  const top = Math.max(S.target || 0, Math.max.apply(null, vals.concat([1])));
+  let h = '<div class="card tight"><div class="between"><span class="eyebrow">The last seven days</span><span class="tiny muted">' + kcal(S.target) + ' a day</span></div>';
+  h += '<div class="weekstrip">';
+  days.forEach((k, i) => {
+    const v = vals[i], pct = Math.max(v > 0 ? 6 : 0, Math.round(v / top * 100));
+    h += '<button class="wk' + (k === t ? ' today' : '') + '" data-act="food-day" data-date="' + k + '" aria-label="' + pretty(k) + ', ' + kcal(v) + ' calories">';
+    h += '<span class="b"><i style="height:' + pct + '%"></i></span>';
+    h += '<span class="v">' + (v ? kcal(v) : '\u2013') + '</span>';
+    h += '<span class="d">' + DAYNAME[dayKey(k)].slice(0, 1) + '</span>';
+    h += '</button>';
+  });
+  h += '</div>';
+  const logged = vals.filter(v => v > 0);
+  if (logged.length) {
+    const avgK = Math.round(logged.reduce((a, b) => a + b, 0) / logged.length);
+    const prs = days.map(k => foodTotals(k).protein).filter(v => v > 0);
+    const avgP = prs.length ? Math.round(prs.reduce((a, b) => a + b, 0) / prs.length) : 0;
+    h += '<p class="tiny muted" style="margin:10px 0 0">' + kcal(avgK) + ' kcal and ' + avgP + ' g protein a day, over ' + logged.length + ' logged ' + (logged.length === 1 ? 'day' : 'days') + '.</p>';
+  } else {
+    h += '<p class="tiny muted" style="margin:10px 0 0">Nothing logged in the last seven days yet.</p>';
+  }
+  h += '</div>';
+  return h;
+}
 
 function renderFood() {
   const date = foodDate(), t = todayISO();
   const tot = foodTotals(date);
   const left = S.target - tot.kcal;
-  const pct = Math.max(0, Math.min(100, S.target ? tot.kcal / S.target * 100 : 0));
-  const ppct = Math.max(0, Math.min(100, S.protein ? tot.protein / S.protein * 100 : 0));
+  const pct = v => Math.max(0, Math.min(100, v));
+  const row = (lab, cls, val, goal, unit) => {
+    const p = goal ? pct(val / goal * 100) : 0;
+    return '<div class="mrow"><span class="mlab">' + lab + '</span><span class="mbar"><i class="' + cls + '" style="width:' + p + '%"></i></span><span class="mval num">' + val + ' / ' + goal + ' ' + unit + '</span></div>';
+  };
 
-  let h = '<div class="brand">Food<small>Calories and protein</small></div>';
+  let h = '<div class="brand">Food<small>What you ate, and what it added up to</small></div>';
   h += '<div class="rule"></div>';
 
   h += '<div class="between" style="margin:14px 0 0">';
@@ -920,17 +1051,25 @@ function renderFood() {
   h += '<div class="card day">';
   h += '<div class="eyebrow">' + (date === t ? 'Today so far' : pretty(date)) + '</div>';
   h += '<div class="dnum num">' + (left >= 0 ? kcal(left) : '-' + kcal(-left)) + '<span class="unit">' + (left >= 0 ? 'kcal left' : 'kcal over') + '</span></div>';
-  h += '<div class="mtrack"><div class="mrow"><span class="mlab">Calories</span><span class="mbar"><i style="width:' + pct + '%"></i></span><span class="mval num">' + kcal(tot.kcal) + ' / ' + kcal(S.target) + '</span></div>';
-  h += '<div class="mrow"><span class="mlab">Protein</span><span class="mbar"><i class="p" style="width:' + ppct + '%"></i></span><span class="mval num">' + (Math.round(tot.protein * 10) / 10) + ' / ' + S.protein + ' g</span></div></div>';
-  h += '<p class="tiny muted" style="margin:12px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
+  h += '<div class="mtrack">';
+  h += row('Calories', '', kcal(tot.kcal), kcal(S.target), 'kcal');
+  h += row('Protein', 'p', r0(tot.protein), S.protein, 'g');
+  h += row('Carbs', 'c', r0(tot.carbs), S.carbs, 'g');
+  h += row('Fat', 'f', r0(tot.fat), S.fat, 'g');
+  h += row('Fibre', 'b', r0(tot.fibre), S.fibre, 'g');
+  h += '</div>';
+  if (tot.bare) h += '<p class="tiny muted" style="margin:12px 0 0">' + tot.bare + (tot.bare === 1 ? ' entry has' : ' entries have') + ' calories but no macro numbers, so they count in the calories only.</p>';
+  h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
   h += '</div>';
 
-  if (!tot.kcal) h += '<p class="ringnudge" style="margin:16px 0 2px">Nothing logged yet today. Add things as you eat, and the rings fill as you go.</p>';
+  if (!tot.kcal) h += '<p class="ringnudge" style="margin:16px 0 2px">Nothing logged yet ' + (date === t ? 'today' : 'this day') + '. Add things as you eat, and the bars fill as you go.</p>';
+
+  h += weekStripHtml();
 
   MEALS.forEach(m => {
     const slot = m[0], name = m[1];
     const items = mealItems(date, slot);
-    const kc = items.reduce((n, f) => n + (f.kcal || 0), 0);
+    const kc = items.reduce((n, f) => n + (+f.kcal || 0), 0);
     const yItems = mealItems(addDays(date, -1), slot);
     h += '<div class="card tight">';
     h += '<div class="mealhead"><div class="mname">' + name + (items.length ? '<span class="mk num">' + kcal(kc) + '</span>' : '') + '</div>';
@@ -938,11 +1077,11 @@ function renderFood() {
     if (!items.length) h += '<p class="tiny muted" style="margin:8px 0 0">Nothing yet.</p>';
     items.forEach(f => {
       h += '<button class="frow" data-act="food-item" data-slot="' + slot + '" data-id="' + f.id + '">';
-      h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + (f.protein || f.protein === 0 ? (Math.round(f.protein * 10) / 10) + ' g protein' : '') + (f.ai ? ' &middot; AI estimate' : '') + '</span></span>';
+      h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + esc(entryMacros(f)) + (f.src ? ' &middot; ' + esc(f.src) : '') + '</span></span>';
       h += '<span class="k num">' + kcal(f.kcal || 0) + '</span></button>';
     });
-    if (!items.length && yItems.length) {
-      h += '<button class="linkish tiny" data-act="food-repeat" data-slot="' + slot + '" style="margin-top:8px">Same as yesterday</button>';
+    if (yItems.length) {
+      h += '<button class="linkish tiny" data-act="food-repeat" data-slot="' + slot + '" style="margin-top:10px">Same as yesterday' + (items.length ? ' (' + yItems.length + ')' : '') + '</button>';
     }
     h += '</div>';
   });
@@ -1125,8 +1264,17 @@ function renderFoodSheet() {
       h += '<input class="wide" id="fname" data-fname="1" value="' + esc(c.name) + '" style="margin:4px 0 12px">';
       h += '<label class="tiny muted" for="fkc">Calories</label>';
       h += '<input class="wide num" id="fkc" inputmode="numeric" value="' + (c.kcal || '') + '" style="margin:4px 0 12px">';
-      h += '<label class="tiny muted" for="fpr">Protein, g</label>';
-      h += '<input class="wide num" id="fpr" inputmode="decimal" value="' + (c.protein || '') + '" style="margin:4px 0 0">';
+      h += '<div class="grid2" style="margin-top:12px">';
+      h += '<div><label class="tiny muted" for="fpr">Protein, g</label>';
+      h += '<input class="wide num" id="fpr" inputmode="decimal" value="' + (c.protein || '') + '" style="margin:4px 0 0"></div>';
+      h += '<div><label class="tiny muted" for="fca">Carbs, g</label>';
+      h += '<input class="wide num" id="fca" inputmode="decimal" value="' + (c.carbs || '') + '" style="margin:4px 0 0"></div>';
+      h += '<div><label class="tiny muted" for="ffa">Fat, g</label>';
+      h += '<input class="wide num" id="ffa" inputmode="decimal" value="' + (c.fat || '') + '" style="margin:4px 0 0"></div>';
+      h += '<div><label class="tiny muted" for="ffi">Fibre, g</label>';
+      h += '<input class="wide num" id="ffi" inputmode="decimal" value="' + (c.fibre || '') + '" style="margin:4px 0 0"></div>';
+      h += '</div>';
+      h += '<p class="tiny muted" style="margin:10px 0 0">Only the calories are needed. The rest make the totals truer.</p>';
       h += '</div>';
     } else {
       h += '<div class="row" style="margin-top:4px"><input class="num" id="fg" data-fg="1" inputmode="decimal" value="' + (FOOD.grams || '') + '" style="width:90px"><span class="small muted">grams</span></div>';
@@ -1139,7 +1287,7 @@ function renderFoodSheet() {
       h += '<button data-act="food-qty" data-g="2">' + (per100 ? lab(2) : '2') + '</button>';
       h += '</div>';
       const mac = candMacros(c, Number(FOOD.grams) || 0);
-      h += '<div class="note" id="fprev" style="margin-top:12px">' + esc(amountLabel(c, Number(FOOD.grams) || 0)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + (Math.round(mac.protein * 10) / 10) + ' g protein</div>';
+      h += '<div class="note" id="fprev" style="margin-top:12px">' + esc(amountLabel(c, Number(FOOD.grams) || 0)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + r0(mac.protein) + ' g protein &middot; ' + r0(mac.carbs) + ' g carbs &middot; ' + r0(mac.fat) + ' g fat' + (mac.fibre ? ' &middot; ' + r0(mac.fibre) + ' g fibre' : '') + '</div>';
     }
 
     h += '<button class="btn gold wide" data-act="food-save" style="margin-top:14px">' + (FOOD.id ? 'Save' : 'Add to ' + slotName) + '</button>';
@@ -1175,9 +1323,17 @@ function renderFoodSheet() {
 
 function photoTotals() {
   const ph = FOOD && FOOD.photo;
-  let kc = 0, pr = 0;
-  if (ph && ph.items) ph.items.forEach((x, i) => { if (!ph.skip[i]) { kc += x.kcal; pr += x.protein; } });
-  return { kcal: kc, protein: pr };
+  const out = { kcal: 0, protein: 0, carbs: 0, fat: 0, fibre: 0 };
+  if (!ph || !ph.items) return out;
+  ph.items.forEach((x, i) => {
+    if (ph.skip[i]) return;
+    out.kcal += +x.kcal || 0;
+    out.protein += +x.protein || 0;
+    out.carbs += +x.carbs || 0;
+    out.fat += +x.fat || 0;
+    out.fibre += +x.fibre || 0;
+  });
+  return out;
 }
 
 async function photoGo() {
@@ -1192,7 +1348,7 @@ async function photoGo() {
     const items = parseFoodJson(r.text);
     if (!items) { ph.busy = false; ph.msg = 'Groq answered, but not with foods. Try again, or type it in yourself.'; renderFoodSheet(); return; }
     ph.busy = false;
-    ph.items = items.map(x => ({ name: x.name, grams: x.grams || 100, kcal: x.kcal, protein: x.protein, per: (x.kcal || 0) / Math.max(1, x.grams || 100), perP: (x.protein || 0) / Math.max(1, x.grams || 100) }));
+    ph.items = items.map(x => ({ name: x.name, grams: x.grams || 100, kcal: x.kcal, protein: x.protein, carbs: x.carbs || 0, fat: x.fat || 0, fibre: x.fibre || 0, per: (x.kcal || 0) / Math.max(1, x.grams || 100), perP: (x.protein || 0) / Math.max(1, x.grams || 100), perC: (x.carbs || 0) / Math.max(1, x.grams || 100), perF: (x.fat || 0) / Math.max(1, x.grams || 100), perB: (x.fibre || 0) / Math.max(1, x.grams || 100) }));
     ph.skip = {};
     renderFoodSheet();
   } catch (e) {
@@ -1216,7 +1372,7 @@ function photoAdd() {
   let n = 0;
   ph.items.forEach((x, i) => {
     if (ph.skip[i]) return;
-    S.food[date][slot].push({ id: uid(), name: x.name, amount: Math.round(x.grams) + ' g', grams: Math.round(x.grams), kcal: Math.round(x.kcal), protein: Math.round(x.protein * 10) / 10, ai: true });
+    S.food[date][slot].push({ id: uid(), name: x.name, amount: Math.round(x.grams) + ' g', grams: Math.round(x.grams), kcal: Math.round(x.kcal), protein: Math.round(x.protein * 10) / 10, carbs: Math.round((x.carbs || 0) * 10) / 10, fat: Math.round((x.fat || 0) * 10) / 10, fibre: Math.round((x.fibre || 0) * 10) / 10, ai: true, src: 'AI estimate' });
     n++;
   });
   if (!n) { toast('Nothing to add'); return; }
@@ -1247,42 +1403,57 @@ function saveFood() {
   if (FOOD.step === 'manual' || (FOOD.cand && FOOD.cand.fixed)) {
     const nameEl = el('fname');
     const name = nameEl ? nameEl.value.trim() : ((FOOD.cand && FOOD.cand.name) || '');
-    const kc = parseFloat(String((el('fkc') || {}).value || '').replace(',', '.'));
-    const pr = parseFloat(String((el('fpr') || {}).value || '').replace(',', '.'));
+    const val = id => { const e2 = el(id); return parseFloat(String((e2 || {}).value || '').replace(',', '.')); };
+    const kc = val('fkc'), pr = val('fpr'), fa = val('ffa'), ca = val('fca'), fi = val('ffi');
     if (!name) { toast('Give it a name'); return; }
     if (!(kc > 0)) { toast('Add the calories'); return; }
-    entry = { id: FOOD.id || uid(), name: name, amount: '1 portion', kcal: Math.round(kc), protein: Math.round((pr || 0) * 10) / 10 };
+    entry = { id: FOOD.id || uid(), name: name, amount: '1 portion', kcal: r0(kc), protein: r1(pr), fat: r1(fa), carbs: r1(ca), fibre: r1(fi), src: 'you put it in' };
   } else {
     const c = FOOD.cand;
     const g = Number(FOOD.grams) || 0;
     if (!c || !(g > 0)) { toast('Enter the grams'); return; }
     const mac = candMacros(c, g);
-    entry = { id: FOOD.id || uid(), name: c.name, amount: amountLabel(c, g), grams: g, k: c.k, p: c.p, serve: c.serve, label: c.label, kcal: mac.kcal, protein: mac.protein };
+    entry = { id: FOOD.id || uid(), name: c.name, amount: amountLabel(c, g), grams: g, k: c.k, p: c.p, f: c.f, c: c.c, b: c.b, serve: c.serve, label: c.label, src: c.src || '',
+      base: { name: c.name, k: c.k, p: c.p, f: c.f, c: c.c, b: c.b, serve: c.serve, label: c.label, src: c.src || '' },
+      kcal: mac.kcal, protein: mac.protein, fat: mac.fat, carbs: mac.carbs, fibre: mac.fibre };
   }
 
-  if (FOOD.id) {
+  const wasEdit = !!FOOD.id;
+  if (wasEdit) {
     const i = list.findIndex(f => f.id === FOOD.id);
     if (i >= 0) list[i] = entry; else list.push(entry);
   } else list.push(entry);
 
   save();
-  const wasEdit = !!FOOD.id;
   FOOD = null;
   closeFoodSheet();
   setTab('food');
-  toast(wasEdit ? 'Saved' : entry.name + ' added');
+  if (!wasEdit) {
+    undoBar(entry.name + ' added to ' + (MEALS.find(m => m[0] === slot) || ['', 'the day'])[1].toLowerCase() + '.', () => {
+      const l = mealItems(date, slot), i = l.findIndex(f => f.id === entry.id);
+      if (i >= 0) l.splice(i, 1);
+      save(); renderFood();
+    });
+  } else toast('Saved');
 }
 
 function delFood() {
   if (!FOOD || !FOOD.id) return;
-  const list = mealItems(FOOD.date, FOOD.slot);
+  const date = FOOD.date, slot = FOOD.slot;
+  const list = mealItems(date, slot);
   const i = list.findIndex(f => f.id === FOOD.id);
-  if (i >= 0) list.splice(i, 1);
+  if (i < 0) return;
+  const gone = list[i];
+  list.splice(i, 1);
   save();
   FOOD = null;
   closeFoodSheet();
   setTab('food');
-  toast('Taken off');
+  undoBar(gone.name + ' taken off.', () => {
+    const l = mealItems(date, slot);
+    l.splice(i, 0, gone);
+    save(); renderFood();
+  });
 }
 
 function repeatMeal(slot) {
@@ -1293,7 +1464,11 @@ function repeatMeal(slot) {
   S.food[date][slot] = (S.food[date][slot] || []).concat(items);
   save();
   renderFood();
-  toast(items.length === 1 ? items[0].name + ' added' : items.length + ' foods added');
+  const ids = items.map(x => x.id);
+  undoBar(items.length === 1 ? items[0].name + ' added again.' : items.length + ' foods added again.', () => {
+    S.food[date][slot] = (S.food[date][slot] || []).filter(f => ids.indexOf(f.id) < 0);
+    save(); renderFood();
+  });
 }
 
 function foodWeekLine() {
@@ -1443,8 +1618,8 @@ function photoPrompt(name, details) {
     '\nList each food on the plate as its own item with realistic grams for the portion shown.' +
     ' Always include cooking oil, ghee or butter as its own item if the food looks cooked in it.' +
     '\nReply with JSON only, in this shape:' +
-    '\n{"items":[{"name":"Dal tadka","grams":200,"kcal":220,"protein":11}]}' +
-    '\nkcal and protein are for the grams you give. Do not add advice or any text outside the JSON.';
+    '\n{"items":[{"name":"Dal tadka","grams":200,"kcal":220,"protein":11,"carbs":14,"fat":7,"fibre":3}]}' +
+    '\nkcal, protein, carbs, fat and fibre are for the grams you give. Do not add advice or any text outside the JSON.';
 }
 
 /* the models Groq has now, if the ones above have been retired */
@@ -1501,7 +1676,10 @@ function parseFoodJson(text) {
       amount: String(x.amount || (x.grams ? Math.round(Number(x.grams)) + ' g' : '1 portion')).trim(),
       grams: Number(x.grams) > 0 ? Math.round(Number(x.grams)) : null,
       kcal: Math.round(Number(x.kcal || x.calories) || 0),
-      protein: Math.round((Number(x.protein || x.protein_g) || 0) * 10) / 10
+      protein: Math.round((Number(x.protein || x.protein_g) || 0) * 10) / 10,
+      fat: Math.round((Number(x.fat || x.fat_g) || 0) * 10) / 10,
+      carbs: Math.round((Number(x.carbs || x.carbs_g || x.carbohydrate) || 0) * 10) / 10,
+      fibre: Math.round((Number(x.fibre || x.fiber || x.fibre_g) || 0) * 10) / 10
     })).filter(x => x.name && x.kcal > 0);
     if (out.length) return out;
   }
@@ -1512,8 +1690,8 @@ function foodPrompt(said) {
   return 'What they ate, in their words: "' + said + '"\n\n' +
     'They are in the UK, eating home-cooked Indian food and British basics, and cutting weight on ' + kcal(S.target) + ' kcal and ' + S.protein + ' g protein a day.\n' +
     'Reply with JSON only, in this shape:\n' +
-    '{"items":[{"name":"Dal tadka","amount":"1 bowl","grams":200,"kcal":220,"protein":11}]}\n' +
-    'One item per food. Split a combined dish into its parts. kcal and protein are for the amount they actually ate, using typical home values. ' +
+    '{"items":[{"name":"Dal tadka","amount":"1 bowl","grams":200,"kcal":220,"protein":11,"carbs":14,"fat":7,"fibre":3}]}\n' +
+    'One item per food. Split a combined dish into its parts. kcal, protein, carbs, fat and fibre are for the amount they actually ate, using typical home values. ' +
     'If they gave a count ("2 rotis"), put it in amount and give the values for both. Do not add advice or any text outside the JSON.';
 }
 
@@ -1548,7 +1726,7 @@ function sayAdd() {
   let n = 0;
   FOOD.say.items.forEach((x, i) => {
     if (FOOD.say.skip[i]) return;
-    S.food[date][slot].push({ id: uid(), name: x.name, amount: x.amount, grams: x.grams, kcal: x.kcal, protein: x.protein, ai: true });
+    S.food[date][slot].push({ id: uid(), name: x.name, amount: x.amount, grams: x.grams, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat, fibre: x.fibre, ai: true, src: 'AI estimate' });
     n++;
   });
   if (!n) { toast('Nothing ticked'); return; }
@@ -1589,6 +1767,94 @@ function aiCardHtml() {
   return h;
 }
 
+
+/* ---------- where he is, and the years to India ---------- */
+
+/* The one place the whole picture is worked out: his weights, the last seven days,
+   and which year of the road to India he is in. */
+const YEARS = [
+  { y: 2027, title: 'Cut to 65 kg', text: 'From 77.25. About 0.4 to 0.5 kg a week with a break when you need one, so the weight is off by late summer. Learn the four sessions and the eating window. Nothing else matters this year.' },
+  { y: 2028, title: 'Hold 65, get stronger', text: 'Same bodyweight, more on the bar. Add weight to the main lifts, keep the walk daily, keep the food the same shape.' },
+  { y: 2029, title: 'Build the back', text: 'Wide, V-shaped, lean. More rows and pull-downs, the waist stays where it is. Hold 65 kg all year.' },
+  { y: 2030, title: 'The ink', text: 'Book the trishul by October so it heals before the Goa sun. Inked by December 2030. Hold 65 kg.' },
+  { y: 2031, title: 'Goa and India', text: 'Hold it. Lean, strong, back healed. Nothing left to chase.' }
+];
+
+function journeyFacts() {
+  const t = todayISO();
+  const keys = Object.keys(S.weights || {}).sort();
+  const latest = keys.length ? +S.weights[keys[keys.length - 1]] : null;
+  const startW = +S.startKg || 77.25, goalW = +S.goalKg || 65;
+  const now = latest || startW;
+  const lost = Math.max(0, startW - now), togo = Math.max(0, now - goalW);
+  const span = Math.max(0.1, startW - goalW);
+  const pct = Math.max(0, Math.min(100, lost / span * 100));
+  let daysFood = 0, kc = 0, pr = 0, sessions = 0, sits = 0, journals = 0;
+  for (let i = 0; i < 7; i++) {
+    const k = addDays(t, -i);
+    const ft = foodTotals(k);
+    if (ft.kcal > 0) { daysFood++; kc += ft.kcal; pr += ft.protein; }
+    if (setsDone(k).done > 0) sessions++;
+    sits += medMin(k);
+    if (journalFor(k).length) journals++;
+  }
+  const year = +t.slice(0, 4);
+  const yr = YEARS.find(x => x.y === year) || YEARS[0];
+  return {
+    latest: latest, startW: startW, goalW: goalW, now: now, lost: lost, togo: togo, pct: pct,
+    daysFood: daysFood, avgK: daysFood ? Math.round(kc / daysFood) : 0, avgP: daysFood ? Math.round(pr / daysFood) : 0,
+    sessions: sessions, sits: sits, journals: journals, year: year, yr: yr
+  };
+}
+
+function goalsLine() {
+  return kcal(S.target) + ' kcal \u00b7 ' + S.protein + ' g protein \u00b7 ' + S.carbs + ' g carbs \u00b7 ' + S.fat + ' g fat \u00b7 ' + S.fibre + ' g fibre';
+}
+
+function journeyCard() {
+  const j = journeyFacts();
+  let h = '<div class="card" id="where">';
+  h += '<div class="between"><span class="eyebrow">Your goals, and where you are</span><span class="chip">' + j.year + '</span></div>';
+
+  h += '<div class="between" style="margin-top:12px;align-items:flex-end">';
+  h += '<div><div class="big num" style="font-size:30px">' + kg(j.now) + ' <span style="font-size:14px;color:var(--muted)">kg</span></div>';
+  h += '<div class="tiny muted">' + (j.latest ? 'your last weigh-in' : 'starting weight') + '</div></div>';
+  h += '<div style="text-align:right"><div class="num" style="color:var(--gold2)">' + kg(j.goalW) + ' kg</div><div class="tiny muted">the goal</div></div>';
+  h += '</div>';
+  h += '<div class="goalbar"><i style="width:' + j.pct.toFixed(1) + '%"></i></div>';
+  h += '<div class="tiny muted">' + (j.lost > 0 ? kg(j.lost) + ' kg down, ' + kg(j.togo) + ' kg to go' : 'Nothing lost yet. The first weigh-in starts the count.') + '</div>';
+
+  h += '<div class="where">';
+  h += '<div><strong>' + (j.avgK ? kcal(j.avgK) : '\u2013') + '</strong><span>kcal a day</span></div>';
+  h += '<div><strong>' + (j.avgP ? j.avgP + ' g' : '\u2013') + '</strong><span>protein a day</span></div>';
+  h += '<div><strong>' + j.sessions + '</strong><span>sessions this week</span></div>';
+  h += '</div>';
+  h += '<div class="where" style="margin-top:8px">';
+  h += '<div><strong>' + j.daysFood + '</strong><span>days logged</span></div>';
+  h += '<div><strong>' + j.sits + ' min</strong><span>sat this week</span></div>';
+  h += '<div><strong>' + j.journals + '</strong><span>journal days</span></div>';
+  h += '</div>';
+
+  h += '<p class="tiny muted" style="margin:14px 0 0">' + goalsLine() + ' a day. Floor 1,700 kcal. Window 8:00 AM to 7:00 PM.</p>';
+  h += '<div class="kv" style="margin-top:12px"><span class="small">' + j.year + ' \u00b7 ' + esc(j.yr.title) + '</span><button class="linkish tiny" data-act="gotoplan">The years to India</button></div>';
+  h += '<p class="tiny muted" style="margin:4px 0 0">' + esc(j.yr.text) + '</p>';
+  h += '</div>';
+  return h;
+}
+
+function yearsHtml(openYear) {
+  let h = '<div class="card ladder">';
+  YEARS.forEach(y => {
+    const now = y.y === openYear;
+    const done = y.y < openYear;
+    h += '<div class="yr' + (now ? ' now' : '') + (done ? ' done' : '') + '">';
+    h += '<div class="h"><span class="y">' + y.y + '</span><span class="tag">' + (now ? 'you are here' : done ? 'done' : 'ahead') + '</span></div>';
+    h += '<div class="t"><b style="color:var(--text);font-weight:600">' + esc(y.title) + '.</b> ' + esc(y.text) + '</div>';
+    h += '</div>';
+  });
+  h += '</div>';
+  return h;
+}
 
 /* ---------- the day's rings ---------- */
 
@@ -1913,6 +2179,109 @@ function deleteJournal() {
 }
 
 
+/* ---------- PT ----------
+   His notes, and Groq reading them against where he actually is. The PT advises;
+   it never changes the plan behind his back. */
+
+let PT = { busy: false, msg: '', advice: '', err: false };
+
+function ptContext() {
+  const j = journeyFacts();
+  const lines = [];
+  Object.keys(S.logs || {}).sort().reverse().slice(0, 6).forEach(d => {
+    const day = PLAN[dayKey(d)], bits = [];
+    day.items.forEach(ex => {
+      const sets = setsFor(d, ex.id).filter(s => s && s.done);
+      if (!sets.length) return;
+      bits.push(ex.name + ': ' + sets.map(s => (s.kg ? s.kg + ' kg x ' : '') + s.r).join(', '));
+    });
+    if (bits.length) lines.push(pretty(d) + ' (' + day.title + ') - ' + bits.join('; '));
+  });
+  return {
+    weight: kg(j.now) + ' kg, from ' + kg(j.startW) + ' down to ' + kg(j.goalW),
+    week: j.sessions + ' sessions in the last seven days, ' + j.daysFood + ' days of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + ' minutes sat',
+    goals: goalsLine(),
+    year: j.year + ': ' + j.yr.title + '. ' + j.yr.text,
+    sessions: lines.length ? lines.join('\n') : 'nothing logged yet'
+  };
+}
+
+function ptPrompt(note) {
+  const c = ptContext();
+  return 'You are his PT and nutrition coach. He is 45, in the UK, training at home and in a gym four days a week, cutting from 77 kg to 65 kg for a trip to India in 2031. He lifts at 12:00 and eats between 8:00 AM and 7:00 PM.\n\n' +
+    'Where he is:\n- Weight: ' + c.weight + '\n- The last seven days: ' + c.week + '\n- Daily goals: ' + c.goals + '\n- This year: ' + c.year + '\n- Recent sessions:\n' + c.sessions + '\n\n' +
+    'What he says:\n"' + note + '"\n\n' +
+    'Answer as his PT in plain text, under 140 words. Be specific: which lift, what weight, what to eat, what to change this week, and why. ' +
+    'Do not flatter him and do not give a long list. If what he says sounds like an injury, tell him to stop and see his GP.';
+}
+
+async function ptAsk() {
+  if (!aiKey()) { PT = { busy: false, msg: 'Add your Groq key in Plan first.', err: true, advice: '' }; renderPT(); return; }
+  const box = el('ptnew');
+  const said = box ? box.value.trim() : '';
+  const note = said || 'What should I change this week?';
+  if (said) { S.pt = S.pt || []; S.pt.push({ id: uid(), date: todayISO(), at: Date.now(), kind: 'note', text: said }); save(); }
+  PT = { busy: true, msg: 'Thinking about it...', err: false, advice: '' };
+  renderPT();
+  try {
+    const r = await groqAsk(ptPrompt(note));
+    PT = { busy: false, msg: '', err: false, advice: String((r && r.text) || '').trim() };
+    renderPT();
+  } catch (e) {
+    PT = {
+      busy: false, advice: '', err: true,
+      msg: e && e.nokey ? 'Add your Groq key in Plan first.' :
+        e && e.status === 401 ? 'Groq refused the key. Check it in Plan.' :
+        e && e.name === 'AbortError' ? 'Groq took too long. Try again.' :
+        'Groq did not answer. Try again.'
+    };
+    renderPT();
+  }
+}
+
+function renderPT() {
+  const j = journeyFacts();
+  let h = '<div class="brand">PT<small>Talk it through, then change the plan</small></div>';
+  h += '<div class="rule"></div>';
+
+  h += '<div class="card tight">';
+  h += '<div class="between"><span class="eyebrow">Where you are</span><span class="tiny muted">' + j.year + '</span></div>';
+  h += '<p class="small" style="margin:8px 0 0">' + kg(j.now) + ' kg, on the way to ' + kg(j.goalW) + ' kg' + (j.lost > 0 ? ', ' + kg(j.lost) + ' kg down' : '') + '. ' + j.sessions + ' sessions and ' + j.daysFood + ' days logged in the last seven.</p>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">' + j.year + ' \u00b7 ' + esc(j.yr.title) + '. ' + esc(j.yr.text) + '</p>';
+  h += '</div>';
+
+  h += '<h3>Write it down</h3><div class="card">';
+  h += '<p class="small muted" style="margin:0 0 8px">How a session felt, a niggle, a question, what you want to change. Keep it as a note, or ask the PT what to do about it.</p>';
+  h += '<textarea class="wide" id="ptnew" placeholder="e.g. My right shoulder pinches on overhead press, and I am hungry by 4pm."></textarea>';
+  h += '<div class="grid2" style="margin-top:10px">';
+  h += '<button class="btn" data-act="pt-save">Save the note</button>';
+  h += '<button class="btn gold" data-act="pt-ask">' + (PT.busy ? 'Asking...' : 'Ask the PT') + '</button>';
+  h += '</div>';
+  if (!aiKey()) h += '<p class="tiny muted" style="margin:10px 0 0">The PT reads your note with your Groq key. Add it in Plan.</p>';
+  if (PT.msg) h += '<div class="' + (PT.err ? 'warn' : 'note') + '" style="margin-top:12px">' + esc(PT.msg) + '</div>';
+  h += '</div>';
+
+  if (PT.advice) {
+    h += '<h3>What the PT says</h3><div class="card">';
+    h += '<div class="ptnote advice"><div class="d">' + pretty(todayISO()) + '</div><div class="x">' + esc(PT.advice) + '</div></div>';
+    h += '<div class="grid2" style="margin-top:12px"><button class="btn" data-act="pt-keep">Keep this</button><button class="btn quiet" data-act="pt-clear">Clear</button></div>';
+    h += '</div>';
+  }
+
+  const notes = (S.pt || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+  h += '<h3>Everything so far</h3><div class="card">';
+  if (!notes.length) h += '<p class="small muted" style="margin:0">Nothing yet. The first note starts it.</p>';
+  notes.forEach(n => {
+    h += '<div class="ptnote' + (n.kind === 'advice' ? ' advice' : '') + '">';
+    h += '<div class="between"><span class="d">' + esc(n.date) + (n.kind === 'advice' ? ' \u00b7 PT' : '') + '</span><button class="linkish tiny" data-act="pt-del" data-id="' + n.id + '">Delete</button></div>';
+    h += '<div class="x">' + esc(n.text) + '</div></div>';
+  });
+  h += '</div>';
+
+  h += '<p class="foot">Not a doctor. If something hurts, stop and see your GP.</p>';
+  el('app').innerHTML = h;
+}
+
 /* ---------- the exercise sheet ---------- */
 
 function renderSheet() {
@@ -2043,6 +2412,32 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'gotofood') { setTab('food'); return; }
+  if (act === 'gotoplan') { setTab('plan'); return; }
+  if (act === 'pt-save') {
+    const b = el('ptnew');
+    const v = b ? b.value.trim() : '';
+    if (!v) { toast('Write the note first'); return; }
+    S.pt = S.pt || [];
+    S.pt.push({ id: uid(), date: todayISO(), at: Date.now(), kind: 'note', text: v });
+    save(); renderPT(); toast('Note kept');
+    return;
+  }
+  if (act === 'pt-ask') { ptAsk(); return; }
+  if (act === 'pt-keep') {
+    if (!PT.advice) return;
+    S.pt = S.pt || [];
+    S.pt.push({ id: uid(), date: todayISO(), at: Date.now(), kind: 'advice', text: PT.advice });
+    PT.advice = '';
+    save(); renderPT(); toast('Kept');
+    return;
+  }
+  if (act === 'pt-clear') { PT.advice = ''; PT.msg = ''; renderPT(); return; }
+  if (act === 'pt-del') {
+    const id = t.dataset.id;
+    S.pt = (S.pt || []).filter(n => n.id !== id);
+    save(); renderPT();
+    return;
+  }
   if (act === 'gotobody') { setTab('body'); return; }
   if (act === 'gotomind') { setTab('mind'); return; }
   if (act === 'gototraining') {
@@ -2086,6 +2481,9 @@ document.addEventListener('click', e => {
     x.grams = g;
     x.kcal = Math.round((x.per || 0) * g);
     x.protein = Math.round((x.perP || 0) * g * 10) / 10;
+    x.carbs = Math.round((x.perC || 0) * g * 10) / 10;
+    x.fat = Math.round((x.perF || 0) * g * 10) / 10;
+    x.fibre = Math.round((x.perB || 0) * g * 10) / 10;
     renderFoodSheet();
     return;
   }
@@ -2118,6 +2516,7 @@ document.addEventListener('click', e => {
   if (act === 'food-save') { saveFood(); return; }
   if (act === 'food-del') { delFood(); return; }
   if (act === 'food-repeat') { repeatMeal(t.dataset.slot); return; }
+  if (act === 'food-day') { FOODDATE = t.dataset.date || null; renderFood(); window.scrollTo(0, 0); return; }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -2227,6 +2626,7 @@ function render() {
   if (TAB === 'today') renderToday();
   else if (TAB === 'food') renderFood();
   else if (TAB === 'mind') renderMind();
+  else if (TAB === 'pt') renderPT();
   else if (TAB === 'body') renderBody();
   else renderPlan();
 }

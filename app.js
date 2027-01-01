@@ -394,7 +394,7 @@ function renderToday() {
 
   let h = '';
   h += '<div class="between"><div class="brand withmark">' + TRISHUL + 'Rudra<small>' + pretty(t) + '</small></div>';
-  h += '<div class="chip ' + (before ? 'soft' : '') + '">' + (before ? 'Starts Mon 4 Jan' : 'Week ' + weekNo()) + '</div></div>';
+  h += '<div class="tiny muted" style="text-align:right">' + (before ? 'Starts Mon 4 Jan' : 'Week ' + weekNo()) + '</div></div>';
   h += '<div class="rule"></div>';
 
   h += '<div class="greet"><div class="hi">' + greetWord() + ', Sandeep</div><div class="hl">' + esc(greetLine(t, before, day)) + '</div></div>';
@@ -409,7 +409,7 @@ function renderToday() {
     const taken = !!(S.mv && S.mv[todayISO()]);
     h += '<div class="card tight" style="display:flex;align-items:center;justify-content:space-between;gap:12px">';
     h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. Your own D3 counts as the vitamin D.</div></div>';
-    h += '<button class="btn sm' + (taken ? ' gold' : '') + '" data-act="mv-tick">' + (taken ? 'Taken' : 'Take it') + '</button>';
+    h += '<button class="btn sm' + (taken ? ' quiet' : '') + '" data-act="mv-tick">' + (taken ? 'Taken \u2713' : 'Take it') + '</button>';
     h += '</div>';
   }
 
@@ -423,7 +423,7 @@ function renderToday() {
   h += '</div>';
 
   h += '<div class="card" id="daycard">';
-  h += '<div class="spread"><h1>' + esc(day.title) + '</h1><span class="chip">' + (isToday ? 'today' : shortDate(date)) + '</span></div>';
+  h += '<div class="spread"><h1>' + esc(day.title) + '</h1><span class="tiny muted">' + (isToday ? 'today' : shortDate(date)) + '</span></div>';
   h += '<p class="muted small" style="margin-top:4px">' + esc(day.focus) + '</p>';
   if (day.items.length) {
     h += '<p class="tiny muted" style="margin:10px 0 0">' + day.items.length + ' moves, about ' + (k === 'fri' ? '50' : '45') + ' minutes from 12:00. Rest 90s on the big lifts, 60s on the rest, 45 to 60s on core.</p>';
@@ -431,7 +431,7 @@ function renderToday() {
   if (day.note) h += '<p class="small" style="margin:12px 0 0">' + esc(day.note) + '</p>';
   if (!day.items.length) {
     const walked = !!(S.walks && S.walks[date]);
-    h += '<div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sm' + (walked ? ' gold' : '') + '" data-act="walk-tick" data-date="' + date + '">' + (walked ? 'Walk done' : 'Mark the walk done') + '</button><span class="chip">35 to 40 min</span><span class="chip">10,000 steps</span></div>';
+    h += '<div class="between" style="margin-top:14px;gap:12px"><span class="tiny muted">35 to 40 minutes, aiming for 10,000 steps</span><button class="btn sm' + (walked ? ' quiet' : '') + '" data-act="walk-tick" data-date="' + date + '">' + (walked ? 'Walk done' : 'Mark the walk') + '</button></div>';
   }
   h += '</div>';
 
@@ -568,7 +568,7 @@ function renderBody() {
   h += '</div>';
 
   h += '<h3>Backup</h3><div class="card tight"><p class="tiny muted" style="margin:0 0 10px">Your log lives on this phone only. Clearing the browser clears it, so save a copy now and then.</p>';
-  h += '<div class="row"><button class="btn sm" data-act="export">Save a copy</button><button class="btn sm" data-act="import">Load a copy</button></div>';
+  h += '<div class="row" style="gap:6px"><button class="btn sm" data-act="export">Save a copy</button><button class="btn sm quiet" data-act="import">Load a copy</button></div>';
   h += '<input type="file" id="impfile" accept="application/json" style="display:none">';
   h += '</div>';
 
@@ -1085,7 +1085,7 @@ function weekStripHtml() {
   for (let i = 6; i >= 0; i--) days.push(addDays(t, -i));
   const vals = days.map(k => { const d = foodDay(k); const v = foodTotals(k).kcal; return (d.silent && !v) ? (+S.target || 0) : v; });
   const top = Math.max(S.target || 0, Math.max.apply(null, vals.concat([1])));
-  let h = '<div class="card tight"><div class="between"><span class="eyebrow">The last seven days</span><span class="tiny muted">' + kcal(S.target) + ' a day</span></div>';
+  let h = '<div class="card tight"><div class="between"><span class="small">The last seven days</span><span class="tiny muted">' + kcal(S.target) + ' a day</span></div>';
   h += '<div class="weekstrip">';
   days.forEach((k, i) => {
     const v = vals[i], pct = Math.max(v > 0 ? 6 : 0, Math.round(v / top * 100));
@@ -1287,7 +1287,7 @@ function renderFoodSheet() {
     h += '<button class="btn" data-act="food-manual">Type it</button>';
     h += '</div>';
     h += '<div class="grid2" style="margin-top:8px">';
-    h += '<button class="btn" data-act="food-dish">Make a dish</button>';
+    h += '<button class="btn quiet" data-act="food-dish">Make a dish</button>';
     h += '<button class="btn" data-act="food-online">' + (FOOD.onlineBusy ? 'Searching...' : 'Search online') + '</button>';
     h += '</div>';
     if (FOOD.onlineMsg) h += '<div class="' + (FOOD.onlineBusy ? 'note' : 'warn') + '" style="margin-top:10px">' + esc(FOOD.onlineMsg) + '</div>';
@@ -1320,7 +1320,7 @@ function renderFoodSheet() {
     h += '<p class="tiny muted" style="margin:0 0 12px">Take the picture before you start eating, from above, in good light. Groq works out the foods and the grams, and you check them.</p>';
     if (ph.url) h += '<img src="' + ph.url + '" alt="Your plate" style="width:100%;max-height:250px;object-fit:cover;border-radius:16px;margin-bottom:12px">';
     h += '<div class="grid2"><label class="btn" style="text-align:center">' + (ph.url ? 'Retake' : 'Take photo') + '<input type="file" accept="image/*" capture="environment" id="p-cam" style="display:none"></label>';
-    h += '<label class="btn" style="text-align:center">Choose photo<input type="file" accept="image/*" id="p-pick" style="display:none"></label></div>';
+    h += '<label class="btn quiet" style="text-align:center">Choose photo<input type="file" accept="image/*" id="p-pick" style="display:none"></label></div>';
     h += '<label class="tiny muted" for="p-name" style="display:block;margin-top:14px">What is it? (optional)</label>';
     h += '<input class="wide" id="p-name" value="' + esc(ph.name) + '" placeholder="e.g. chana masala and rice" style="margin-top:4px">';
     h += '<label class="tiny muted" for="p-det" style="display:block;margin-top:12px">Anything else in it? (optional)</label>';
@@ -2028,7 +2028,7 @@ function goalsLine() {
 function journeyCard() {
   const j = journeyFacts();
   let h = '<div class="card" id="where">';
-  h += '<div class="between"><span class="eyebrow">Your goals, and where you are</span><span class="chip">' + j.year + '</span></div>';
+  h += '<div class="between"><span class="eyebrow">Your goals, and where you are</span><span class="tiny muted">' + j.year + '</span></div>';
 
   h += '<div class="between" style="margin-top:12px;align-items:flex-end">';
   h += '<div><div class="big num" style="font-size:30px">' + kg(j.now) + ' <span style="font-size:14px;color:var(--muted)">kg</span></div>';
@@ -2039,7 +2039,7 @@ function journeyCard() {
   h += '<div class="tiny muted">' + (j.lost > 0 ? kg(j.lost) + ' kg down, ' + kg(j.togo) + ' kg to go' : 'Nothing lost yet. The first weigh-in starts the count.') + '</div>';
 
   h += '<div class="where">';
-  h += '<div><strong>' + (j.avgK ? kcal(j.avgK) : '\u2013') + '</strong><span>kcal a day</span></div>';
+  h += '<div class="hi"><strong>' + (j.avgK ? kcal(j.avgK) : '\u2013') + '</strong><span>kcal a day</span></div>';
   h += '<div><strong>' + (j.avgP ? j.avgP + ' g' : '\u2013') + '</strong><span>protein a day</span></div>';
   h += '<div><strong>' + j.sessions + '</strong><span>sessions this week</span></div>';
   h += '</div>';
@@ -2552,7 +2552,7 @@ function renderPT() {
   h += '<p class="small muted" style="margin:0 0 8px">How a session felt, a niggle, a question, what you want to change. Keep it as a note, or ask the PT what to do about it.</p>';
   h += '<textarea class="wide" id="ptnew" placeholder="e.g. My right shoulder pinches on overhead press, and I am hungry by 4pm."></textarea>';
   h += '<div class="grid2" style="margin-top:10px">';
-  h += '<button class="btn" data-act="pt-save">Save the note</button>';
+  h += '<button class="btn quiet" data-act="pt-save">Save the note</button>';
   h += '<button class="btn gold" data-act="pt-ask">' + (PT.busy ? 'Asking...' : 'Ask the PT') + '</button>';
   h += '</div>';
   if (!aiKey()) h += '<p class="tiny muted" style="margin:10px 0 0">The PT reads your note with your Groq key. Add it in Plan.</p>';

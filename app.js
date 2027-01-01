@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
 }
 function load() {
   try {
@@ -141,6 +141,8 @@ function load() {
     if (!out.med || typeof out.med !== 'object') out.med = {};
     if (!Array.isArray(out.journal)) out.journal = [];
     if (!out.walks || typeof out.walks !== 'object') out.walks = {};
+    if (!out.steps || typeof out.steps !== 'object') out.steps = {};
+    if (!out.stepsAuto || typeof out.stepsAuto !== 'object') out.stepsAuto = {};
     if (!Array.isArray(out.found)) out.found = [];
     if (!Array.isArray(out.pt)) out.pt = [];
     if (!Array.isArray(out.favs)) out.favs = [];
@@ -326,6 +328,9 @@ function weekSummary() {
     const avg = Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length);
     lines.push('Sleep: ' + minsWords(avg) + ' a night on average, ' + nights.length + (nights.length === 1 ? ' night' : ' nights') + ' recorded');
   }
+  let stepDays = 0, stepSum = 0, stepHit = 0;
+  for (let i = 0; i < 7; i++) { const sv = daySteps(addDays(t, -i)); if (sv) { stepDays++; stepSum += sv; if (sv >= STEP_GOAL) stepHit++; } }
+  if (stepDays) lines.push('Steps: ' + Math.round(stepSum / stepDays).toLocaleString('en-GB') + ' a day on average, ' + STEP_GOAL.toLocaleString('en-GB') + ' or more on ' + stepHit + ' of the last seven days');
   const urges = urgeWeek();
   const up = urges.filter(u => u.outcome === 'passed').length, ua = urges.filter(u => u.outcome === 'ate').length;
   if (urges.length) lines.push('Snacking: ' + up + (up === 1 ? ' urge' : ' urges') + ' passed, ' + ua + ' eaten, in the last seven days');
@@ -431,6 +436,8 @@ function renderToday() {
   h += snackCardHtml();
 
   h += sleepCardHtml();
+
+  h += stepsCardHtml(t);
 
   h += ringsCard(t, true);
 
@@ -831,6 +838,7 @@ function uid() { return 'f' + Date.now().toString(36) + Math.random().toString(3
    whether there was nothing to log, and how each meal felt */
 const FEEL = [['light', 'Light'], ['fine', 'Comfortable'], ['heavy', 'Heavy'], ['bloated', 'Bloated']];
 const WATER_GOAL = 2000;   // millilitres a day: one 2 litre bottle, a little more on training days
+const STEP_GOAL = 10000;    // steps a day: the walk target
 const BOTTLE = 2000;
 
 function foodDay(date) {
@@ -1299,6 +1307,25 @@ function minsWords(m) {
 }
 function sleepOpen() { return (S.sleep || []).find(r => r.open) || null; }
 function sleepLast() { return (S.sleep || []).find(r => !r.open) || null; }
+
+function daySteps(date) {
+  const v = Math.round(Number((S.steps || {})[date]) || 0);
+  return v > 0 ? Math.min(v, 200000) : 0;
+}
+function stepsCardHtml(date) {
+  const v = daySteps(date);
+  const pct = Math.max(0, Math.min(100, v / STEP_GOAL * 100)).toFixed(1);
+  const nf = n => Number(n).toLocaleString('en-GB');
+  let h = '<div class="card">';
+  h += '<div class="between"><span class="small" style="font-weight:600">Steps</span><span class="tiny muted">' + (v ? nf(v) + ' of ' + nf(STEP_GOAL) : 'none yet') + '</span></div>';
+  h += '<div class="kv" style="margin-top:10px"><label class="tiny muted" for="stepin">Today</label>';
+  h += '<input id="stepin" class="stepsnum num" type="number" inputmode="numeric" min="0" max="200000" step="1" placeholder="0" value="' + (v ? v : '') + '" data-steps="' + esc(date) + '" aria-label="Steps today"></div>';
+  h += '<div class="goalbar" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">' + (v >= STEP_GOAL ? 'Target reached. The walk counts itself.' : v ? nf(STEP_GOAL - v) + ' to go.' : 'Type the number your phone shows. It keeps itself for the day.') + '</p>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">The walk ticks itself at ' + nf(STEP_GOAL) + '.</p>';
+  h += '</div>';
+  return h;
+}
 
 function sleepCardHtml() {
   const open = sleepOpen(), last = sleepLast();
@@ -3367,6 +3394,17 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('change', e => {
   const i = e.target;
+  if (i.dataset && i.dataset.steps) {
+    const d = i.dataset.steps;
+    const n = Math.max(0, Math.min(200000, Math.round(Number(String(i.value).replace(/[^0-9]/g, '')) || 0)));
+    if (n) S.steps[d] = n; else delete S.steps[d];
+    if (n >= STEP_GOAL && !(S.walks || {})[d]) { S.walks[d] = true; S.stepsAuto[d] = true; }
+    else if (n < STEP_GOAL && (S.stepsAuto || {})[d]) { delete S.walks[d]; delete S.stepsAuto[d]; }
+    save();
+    renderToday();
+    if (n >= STEP_GOAL) toast('Walk counted');
+    return;
+  }
   if (i.dataset && i.dataset.sleep) {
     const rec = (S.sleep || []).find(r => r.id === i.dataset.sleep);
     if (rec && /^\d{1,2}:\d{2}$/.test(i.value)) {

@@ -7,6 +7,10 @@ const KASRAT = 'https://kasrat-ashen.vercel.app/#/';
 const KEY = 'rudra.v1';
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DAYNAME = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+const TRISHUL = '<svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">' +
+  '<path d="M12 22V9.6"/><path d="M7.4 9.6h9.2"/><path d="M12 9.6V2.4"/>' +
+  '<path d="M8 9.6c-.8-2.9-1.4-4.3-1.2-6.9"/><path d="M16 9.6c.8-2.9 1.4-4.3 1.2-6.9"/></svg>';
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /* ---------- the plan, from the note "The Rudra Transformation" ---------- */
@@ -125,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '' };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10 };
 }
 function load() {
   try {
@@ -134,6 +138,9 @@ function load() {
     const s = JSON.parse(raw);
     const out = Object.assign(blank(), s);
     if (!out.food || typeof out.food !== 'object') out.food = {};
+    if (!out.med || typeof out.med !== 'object') out.med = {};
+    if (!Array.isArray(out.journal)) out.journal = [];
+    if (!out.walks || typeof out.walks !== 'object') out.walks = {};
     return out;
   } catch (e) { return blank(); }
 }
@@ -284,6 +291,13 @@ function weekSummary() {
   lines.push(ups.length ? 'Up: ' + ups.join(', ') : 'No lift went up this week');
   const fl = foodWeekLine();
   if (fl) lines.push(fl);
+  const wkMed = medWeek();
+  let jDays = 0;
+  for (let i = 0; i < 7; i++) if (journalFor(addDays(t, -i)).length) jDays++;
+  const parts = [];
+  if (wkMed) parts.push(mins(wkMed) + ' sat');
+  if (jDays) parts.push('journal on ' + jDays + ' ' + (jDays === 1 ? 'day' : 'days'));
+  if (parts.length) lines.push('Still: ' + parts.join(', '));
   return lines.join('\n');
 }
 
@@ -321,12 +335,15 @@ function renderToday() {
   const isToday = date === t;
 
   let h = '';
-  h += '<div class="between"><div class="brand">Rudra<small>' + pretty(t) + '</small></div>';
+  h += '<div class="between"><div class="brand withmark">' + TRISHUL + 'Rudra<small>' + pretty(t) + '</small></div>';
   h += '<div class="chip ' + (before ? 'soft' : '') + '">' + (before ? 'Starts Mon 4 Jan' : 'Week ' + weekNo()) + '</div></div>';
+  h += '<div class="rule"></div>';
 
   if (before) {
     h += '<div class="card tight note">Your plan starts Monday 4 January. First session: Push + Pull-Ups. Enter your starting weights now so the first session is ready.</div>';
   }
+
+  h += ringsCard(t, true);
 
   h += '<div class="days">';
   DAYS.slice(1).concat(['sun']).forEach(d => {
@@ -335,7 +352,7 @@ function renderToday() {
   });
   h += '</div>';
 
-  h += '<div class="card">';
+  h += '<div class="card" id="daycard">';
   h += '<div class="spread"><h1>' + esc(day.title) + '</h1><span class="chip">' + (isToday ? 'today' : shortDate(date)) + '</span></div>';
   h += '<p class="muted small" style="margin-top:4px">' + esc(day.focus) + '</p>';
   if (day.items.length) {
@@ -343,18 +360,10 @@ function renderToday() {
   }
   if (day.note) h += '<p class="small" style="margin:12px 0 0">' + esc(day.note) + '</p>';
   if (!day.items.length) {
-    h += '<div class="row" style="margin-top:14px"><span class="chip">Walk 35 to 40 min</span><span class="chip">10,000 steps</span></div>';
+    const walked = !!(S.walks && S.walks[date]);
+    h += '<div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sm' + (walked ? ' gold' : '') + '" data-act="walk-tick" data-date="' + date + '">' + (walked ? 'Walk done' : 'Mark the walk done') + '</button><span class="chip">35 to 40 min</span><span class="chip">10,000 steps</span></div>';
   }
   h += '</div>';
-
-  const ft = foodTotals(t);
-  const fleft = S.target - ft.kcal;
-  const fpct = Math.max(0, Math.min(100, S.target ? ft.kcal / S.target * 100 : 0));
-  h += '<h3>Food</h3><div class="card tight">';
-  h += '<div class="between"><div><div class="num"><b>' + kcal(ft.kcal) + '</b> <span class="small muted">of ' + kcal(S.target) + ' kcal</span></div>';
-  h += '<div class="tiny muted">' + (Math.round(ft.protein * 10) / 10) + ' of ' + S.protein + ' g protein</div></div>';
-  h += '<button class="btn sm" data-act="gotofood">' + (ft.kcal ? (fleft >= 0 ? kcal(fleft) + ' left' : kcal(-fleft) + ' over') : 'Add food') + '</button></div>';
-  h += '<div class="bar"><i style="width:' + fpct + '%"></i></div></div>';
 
   if (day.items.length) {
     h += '<div class="card">';
@@ -423,6 +432,7 @@ function renderBody() {
   const st = bodyStats();
   const adv = calorieAdvice(st);
   let h = '<div class="brand">Body<small>Weight, plate, progress</small></div>';
+  h += '<div class="rule"></div>';
 
   h += '<div class="card">';
   h += '<h2>This morning</h2>';
@@ -495,11 +505,18 @@ function renderBody() {
 
 function renderPlan() {
   let h = '<div class="brand">Plan<small>The Rudra Transformation</small></div>';
+  h += '<div class="rule"></div>';
 
   h += '<h3>The long game, to India</h3><div class="card">';
   PHASES.forEach(p => { h += '<div class="kv" style="display:block"><b>' + esc(p[0]) + '</b><div class="small muted" style="margin-top:2px">' + esc(p[1]) + '</div></div>'; });
   h += '<div class="kv" style="display:block"><b>No crash dieting</b><div class="small muted" style="margin-top:2px">At 45 there is time. Keep losing 0.4 to 0.5 kg a week.</div></div>';
   h += '</div>';
+
+  h += '<h3>The trishul</h3><div class="card">' +
+    '<div class="exname">A trishul on your back</div>' +
+    '<div class="small muted" style="margin-top:6px">For Goa and India, 2031. Build the back first: wide, V-shaped and lean enough that the lines sit clean. Book the ink at least two months before the trip so it heals before the Goa sun.</div>' +
+    '<div class="kv" style="margin-top:10px"><span class="muted small">Target</span><span class="small">Inked by December 2030</span></div>' +
+    '</div>';
 
   h += '<h3>Diet and fasting</h3><div class="card"><ul class="small">' +
     '<li><b>Daily targets:</b> ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre.</li>' +
@@ -763,6 +780,7 @@ function renderFood() {
   const ppct = Math.max(0, Math.min(100, S.protein ? tot.protein / S.protein * 100 : 0));
 
   let h = '<div class="brand">Food<small>Calories and protein</small></div>';
+  h += '<div class="rule"></div>';
 
   h += '<div class="between" style="margin:14px 0 0">';
   h += '<button class="btn sm" data-act="food-prev" aria-label="day before">&lsaquo;</button>';
@@ -1218,6 +1236,323 @@ function aiCardHtml() {
 }
 
 
+/* ---------- the day's rings ---------- */
+
+/* Eat, Move, Still. Progress, never a score: nothing here judges a day. */
+
+function setsDone(date) {
+  const day = PLAN[dayKey(date)];
+  let total = 0, done = 0;
+  day.items.forEach(ex => {
+    total += ex.sets;
+    const sets = setsFor(date, ex.id) || [];
+    done += sets.filter(s => s && typeof s.r === 'number').length;
+  });
+  return { total: total, done: done };
+}
+
+function mins(n) { return n + (n === 1 ? ' minute' : ' minutes'); }
+
+function medMin(date) {
+  return Math.round((S.med && S.med[date]) || 0);
+}
+
+function medWeek() {
+  const t = todayISO();
+  let n = 0;
+  for (let i = 0; i < 7; i++) n += medMin(addDays(t, -i));
+  return n;
+}
+
+function journalFor(date) {
+  return (S.journal || []).filter(e => e.date === date);
+}
+
+function ringSvg(rings) {
+  const R = [88, 68, 48];
+  let arcs = '';
+  rings.forEach((r, i) => {
+    const C = 2 * Math.PI * R[i];
+    const f = r.tg ? Math.max(0, Math.min(1, r.v / r.tg)) : 0;
+    const L = f * C;
+    arcs += '<circle cx="100" cy="100" r="' + R[i] + '" fill="none" stroke="#241f19" stroke-width="15"/>';
+    if (L > 0.5) arcs += '<circle cx="100" cy="100" r="' + R[i] + '" fill="none" stroke="' + r.col + '" stroke-width="15" stroke-linecap="round" stroke-dasharray="' + L.toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 100 100)"/>';
+  });
+  arcs += '<circle data-act="gotofood" cx="100" cy="100" r="88" fill="none" stroke="transparent" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>';
+  arcs += '<circle data-act="gototraining" cx="100" cy="100" r="68" fill="none" stroke="transparent" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>';
+  arcs += '<circle data-act="gotomind" cx="100" cy="100" r="48" fill="none" stroke="transparent" stroke-width="18" pointer-events="stroke" style="cursor:pointer"/>';
+  return '<svg class="rings-svg" viewBox="0 0 200 200" aria-hidden="true">' + arcs + '</svg>';
+}
+
+function ringsCard(date, isToday) {
+  const day = PLAN[dayKey(date)];
+  const st = setsDone(date);
+  const ft = foodTotals(date);
+  const mm = medMin(date);
+  const walk = !!(S.walks && S.walks[date]);
+  const rest = !day.items.length;
+  const rings = [
+    { key: 'Eat', col: '#c9a05a', v: ft.kcal, tg: S.target, sub: 'of ' + kcal(S.target) + ' cal', empty: 'nothing yet' },
+    rest
+      ? { key: 'Move', col: '#77bd8f', v: walk ? 1 : 0, tg: 1, sub: walk ? 'walk done' : 'walk not yet', empty: 'walk not yet' }
+      : { key: 'Move', col: '#77bd8f', v: st.done, tg: st.total, sub: 'of ' + st.total + ' sets', empty: 'not started' },
+    { key: 'Still', col: '#94a3c9', v: mm, tg: 10, sub: 'of 10 min', empty: 'not yet' }
+  ];
+  const jr = journalFor(date).length > 0;
+  const w = S.weights[date];
+
+  let h = '<div class="card rings">';
+  h += '<div class="eyebrow" style="margin:-2px 0 12px">' + (isToday ? 'Today' : pretty(date)) + '</div>';
+  h += '<div class="rings-top">' + ringSvg(rings);
+  h += '<div class="rings-keys">';
+  rings.forEach(r => {
+    h += '<div><span class="rk" style="color:' + r.col + '">' + r.key + '</span>';
+    h += '<div class="rv">' + (r.v ? (r.key === 'Move' && rest ? r.sub : (r.key === 'Eat' ? kcal(r.v) : r.v)) : '<span class="rsoft">' + r.empty + '</span>') + '</div>';
+    h += '<span class="rs">' + (r.key === 'Eat' ? 'of ' + kcal(S.target) + ' cal' : r.sub) + '</span></div>';
+  });
+  h += '</div></div>';
+  h += '<div class="rings-facts">';
+  h += '<button data-act="gotofood"><strong>' + (ft.protein ? (Math.round(ft.protein * 10) / 10) + ' g' : 'none yet') + '</strong><span>protein of ' + S.protein + '</span></button>';
+  h += '<button data-act="gotobody"><strong>' + (w !== undefined ? kg(w) + ' kg' : 'not yet') + '</strong><span>weight</span></button>';
+  h += '<button data-act="gotomind"><strong>' + (jr ? 'written' : 'not yet') + '</strong><span>journal</span></button>';
+  h += '</div></div>';
+  return h;
+}
+
+/* ---------- Sit ---------- */
+
+let SIT = null;   // {left, total, iv}
+
+const SIT_CHOICES = [5, 10, 15, 20, 30];
+
+function bell() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    [0, 0.9].forEach(t => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = 528;
+      g.gain.setValueAtTime(0.0001, ac.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t + 2.4);
+      o.connect(g); g.connect(ac.destination);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 2.6);
+    });
+    setTimeout(() => { try { ac.close(); } catch (e) {} }, 4000);
+  } catch (e) {}
+}
+
+function sitStart(min) {
+  S.sitMin = min; save();
+  SIT = { left: Math.round(min * 60), total: Math.round(min * 60) };
+  paintSit();
+  if (sitStart.iv) clearInterval(sitStart.iv);
+  sitStart.iv = setInterval(() => {
+    if (!SIT) return;
+    SIT.left -= 1;
+    if (SIT.left <= 0) { sitFinish(true); return; }
+    paintSit();
+  }, 1000);
+}
+
+function sitFinish(natural) {
+  if (!SIT) return;
+  const doneSec = SIT.total - Math.max(0, SIT.left);
+  const done = Math.max(1, Math.round(doneSec / 60));
+  if (sitStart.iv) clearInterval(sitStart.iv);
+  sitStart.iv = null;
+  SIT = null;
+  const box = el('sitbox');
+  if (box) box.remove();
+  if (natural) bell();
+  const d = todayISO();
+  if (!S.med) S.med = {};
+  S.med[d] = (S.med[d] || 0) + done;
+  save();
+  render();
+  toast(natural ? 'Sitting done. ' + mins(done) : mins(done) + ' sat.');
+}
+
+function paintSit() {
+  let box = el('sitbox');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'sitbox';
+    box.className = 'sitbox';
+    document.body.appendChild(box);
+    box.innerHTML = '<div class="sitnum" id="sitnum"></div><p class="sitsay">Sit. Nothing to do.</p>' +
+      '<button class="btn" data-act="sit-end">End</button>';
+  }
+  const n = el('sitnum');
+  if (n && SIT) {
+    const m = Math.floor(SIT.left / 60), s = SIT.left % 60;
+    n.textContent = m + ':' + String(s).padStart(2, '0');
+  }
+}
+
+function renderMind() {
+  const t = todayISO();
+  const mm = medMin(t), wk = medWeek();
+  const today = journalFor(t);
+  const entries = (S.journal || []).slice().sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0));
+
+  let h = '<div class="brand">Mind<small>Sit and journal</small></div>';
+  h += '<div class="rule"></div>';
+
+  h += '<div class="card">';
+  h += '<div class="spread"><h2 style="margin:0">Sit</h2><span class="chip ' + (mm ? 'soft' : '') + '">' + (mm ? mm + ' min today' : 'not yet today') + '</span></div>';
+  h += '<p class="small muted" style="margin:10px 0 0">Nothing to do and nothing to reach. Sit, and let what moves move. The bell rings when the time is up.</p>';
+  h += '<div class="qty sitq">';
+  SIT_CHOICES.forEach(m => {
+    h += '<button data-act="sit-pick" data-min="' + m + '" class="' + (S.sitMin === m ? 'on' : '') + '">' + m + ' min</button>';
+  });
+  h += '</div>';
+  h += '<button class="btn gold wide" data-act="sit-start" style="margin-top:12px">Sit ' + (S.sitMin || 10) + ' minutes</button>';
+  h += '<p class="tiny muted" style="margin:10px 0 0">' + (wk ? mins(wk) + ' this week.' : 'No sittings yet this week.') + '</p>';
+  h += '</div>';
+
+  h += '<div class="card">';
+  h += '<div class="spread"><h2 style="margin:0">Journal</h2><span class="chip ' + (today.length ? 'soft' : '') + '">' + (today.length ? 'written today' : 'not yet today') + '</span></div>';
+  h += '<p class="small muted" style="margin:10px 0 0">Not homework. Just watching, the way you would watch the river. Answer one question or all of them.</p>';
+  h += '<button class="btn gold wide" data-act="j-write" style="margin-top:12px">' + (today.length ? 'Write again today' : 'Write today') + '</button>';
+  if (today.length) {
+    today.forEach(e => {
+      h += '<button class="frow" data-act="j-open" data-id="' + e.id + '" style="margin-top:6px">';
+      h += '<span class="t"><span>' + (e.layer === 'deep' ? 'Deeper' : 'Everyday') + '</span><span class="s">' + esc(jSnippet(e)) + '</span></span><span class="k tiny muted">' + timeOf(e.created) + '</span></button>';
+    });
+  }
+  h += '</div>';
+
+  if (entries.length) {
+    h += '<h3>Your entries</h3><div class="card tight">';
+    entries.slice(0, 20).forEach(e => {
+      h += '<button class="frow" data-act="j-open" data-id="' + e.id + '">';
+      h += '<span class="t"><span>' + pretty(e.date) + '</span><span class="s">' + esc(jSnippet(e)) + '</span></span>';
+      h += '<span class="k tiny muted">' + (e.layer === 'deep' ? 'Deeper' : 'Everyday') + '</span></button>';
+    });
+    h += '</div>';
+  }
+
+  h += '<p class="tiny muted" style="margin-top:18px">Your journal stays on this phone, inside your backup file. Nothing is sent anywhere.</p>';
+  el('app').innerHTML = h;
+}
+
+function timeOf(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function jSnippet(e) {
+  const a = e.a || {};
+  const first = JQ_EVERYDAY.concat(JQ_DEEP).map(q => a[q[0]]).filter(x => x && String(x).trim());
+  const s = first.length ? String(first[0]).trim().replace(/\s+/g, ' ') : 'empty';
+  return s.length > 90 ? s.slice(0, 88) + '...' : s;
+}
+
+/* ---------- the journal questions, the ones Prakash asks ---------- */
+
+const JQ_EVERYDAY = [
+  ['direct', "What's going on in you right now? Name it, whether it's worry, anger, wanting or something lighter."],
+  ['story', 'Who is noticing this?'],
+  ['nextStep', 'Rest there for a moment, with a few easy breaths. Nothing to write.', 'pause'],
+  ['wonder', 'What surprised you today?'],
+  ['food', "What's asking for food?"]
+];
+const JQ_DEEP = [
+  ['direct', "Wherever you are, what's moving through you right now? A thought, a feeling, a tension. Watch it drift past like weather. Nothing to fix, nothing to chase away."],
+  ['story', 'Whatever you can watch, you are watching. So who is the watcher?'],
+  ['nextStep', "Don't answer in words. Rest there, as the watching itself, for a few easy breaths. Nothing to achieve.", 'pause'],
+  ['wonder', 'What made you wonder, laugh, or quietly glow today?'],
+  ['food', "What's asking for food?"]
+];
+
+let JEDIT = null;   // {id, date, layer, a:{}, created}
+
+function jqsFor(layer) { return layer === 'deep' ? JQ_DEEP : JQ_EVERYDAY; }
+
+function openJournal(id) {
+  let e = null;
+  if (id) e = (S.journal || []).find(x => x.id === id) || null;
+  JEDIT = e
+    ? { id: e.id, date: e.date, layer: e.layer || 'everyday', a: Object.assign({}, e.a), created: e.created }
+    : { id: null, date: todayISO(), layer: 'everyday', a: {}, created: null };
+  renderJournalSheet();
+}
+
+function jCollect() {
+  if (!JEDIT) return;
+  jqsFor(JEDIT.layer).forEach(q => {
+    if (q[2] === 'pause') return;
+    const box = el('j-' + q[0]);
+    if (box) JEDIT.a[q[0]] = box.value;
+  });
+}
+
+function renderJournalSheet() {
+  const old = el('jsheet');
+  if (old) old.remove();
+  if (!JEDIT) return;
+  const qs = jqsFor(JEDIT.layer);
+  let h = '<div class="sheet" data-act="closesheet"><div class="inner" data-stop="1">';
+  h += '<div class="grab"></div>';
+  h += '<h1 style="margin-bottom:4px">Journal</h1>';
+  h += '<p class="tiny muted" style="margin:0 0 12px">' + pretty(JEDIT.date) + '</p>';
+  if (!JEDIT.id) {
+    h += '<div class="qty" style="margin:0 0 4px">';
+    h += '<button data-act="j-layer" data-layer="everyday" class="' + (JEDIT.layer === 'everyday' ? 'on' : '') + '">Everyday</button>';
+    h += '<button data-act="j-layer" data-layer="deep" class="' + (JEDIT.layer === 'deep' ? 'on' : '') + '">Deeper</button>';
+    h += '</div>';
+  }
+  qs.forEach(q => {
+    if (q[2] === 'pause') { h += '<p class="journal-q">' + esc(q[1]) + '</p>'; return; }
+    h += '<label class="lab" for="j-' + q[0] + '" style="margin-top:14px">' + esc(q[1]) + '</label>';
+    h += '<textarea class="wide" id="j-' + q[0] + '" rows="3" style="margin-top:6px;width:100%;background:#0a0908;border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:16px;padding:11px 12px;resize:vertical">' + esc((JEDIT.a && JEDIT.a[q[0]]) || '') + '</textarea>';
+  });
+  h += '<button class="btn gold wide" data-act="j-save" style="margin-top:16px">Save</button>';
+  if (JEDIT.id) h += '<button class="btn wide" data-act="j-del" style="margin-top:8px">Delete this entry</button>';
+  h += '<button class="btn wide" data-act="closesheet" style="margin-top:8px">Close</button>';
+  h += '</div></div>';
+  const d = document.createElement('div');
+  d.id = 'jsheet';
+  d.innerHTML = h;
+  document.body.appendChild(d);
+}
+
+function saveJournal() {
+  jCollect();
+  const a = JEDIT.a || {};
+  const any = Object.keys(a).some(k => String(a[k] || '').trim());
+  if (!any) { toast('Nothing written yet'); return; }
+  if (!S.journal) S.journal = [];
+  const now = Date.now();
+  if (JEDIT.id) {
+    const e = S.journal.find(x => x.id === JEDIT.id);
+    if (e) { e.a = a; e.layer = JEDIT.layer; e.updated = now; }
+  } else {
+    S.journal.push({ id: 'j' + now.toString(36) + Math.random().toString(36).slice(2, 6), date: JEDIT.date, layer: JEDIT.layer, a: a, created: now, updated: now });
+  }
+  save();
+  JEDIT = null;
+  const s = el('jsheet');
+  if (s) s.remove();
+  if (TAB !== 'mind') setTab('mind'); else renderMind();
+  toast('Kept');
+}
+
+function deleteJournal() {
+  if (!JEDIT || !JEDIT.id) return;
+  S.journal = (S.journal || []).filter(x => x.id !== JEDIT.id);
+  save();
+  JEDIT = null;
+  const s = el('jsheet');
+  if (s) s.remove();
+  renderMind();
+  toast('Entry deleted');
+}
+
+
 /* ---------- the exercise sheet ---------- */
 
 function renderSheet() {
@@ -1348,6 +1683,29 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'gotofood') { setTab('food'); return; }
+  if (act === 'gotobody') { setTab('body'); return; }
+  if (act === 'gotomind') { setTab('mind'); return; }
+  if (act === 'gototraining') {
+    setTab('today');
+    const c = el('daycard');
+    if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    return;
+  }
+  if (act === 'walk-tick') {
+    const d = t.dataset.date || todayISO();
+    if (!S.walks) S.walks = {};
+    if (S.walks[d]) delete S.walks[d]; else S.walks[d] = true;
+    save(); renderToday();
+    return;
+  }
+  if (act === 'sit-pick') { S.sitMin = Number(t.dataset.min) || 10; save(); renderMind(); return; }
+  if (act === 'sit-start') { sitStart(S.sitMin || 10); return; }
+  if (act === 'sit-end') { sitFinish(false); return; }
+  if (act === 'j-write') { openJournal(null); return; }
+  if (act === 'j-open') { openJournal(t.dataset.id); return; }
+  if (act === 'j-layer') { jCollect(); JEDIT.layer = t.dataset.layer; renderJournalSheet(); return; }
+  if (act === 'j-save') { saveJournal(); return; }
+  if (act === 'j-del') { deleteJournal(); return; }
   if (act === 'food-add') { openFood(t.dataset.slot); return; }
   if (act === 'food-item') { openFoodItem(t.dataset.slot, t.dataset.id); return; }
   if (act === 'food-prev') { foodStep(-1); return; }
@@ -1489,6 +1847,7 @@ document.getElementById('tabs').addEventListener('click', e => {
 function render() {
   if (TAB === 'today') renderToday();
   else if (TAB === 'food') renderFood();
+  else if (TAB === 'mind') renderMind();
   else if (TAB === 'body') renderBody();
   else renderPlan();
 }

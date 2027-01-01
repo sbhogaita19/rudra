@@ -125,14 +125,16 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '' };
 }
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return blank();
     const s = JSON.parse(raw);
-    return Object.assign(blank(), s);
+    const out = Object.assign(blank(), s);
+    if (!out.food || typeof out.food !== 'object') out.food = {};
+    return out;
   } catch (e) { return blank(); }
 }
 let S = load();
@@ -280,6 +282,8 @@ function weekSummary() {
     if (now !== null && before !== null && now > before) ups.push(ex.name + ' ' + now + ' kg');
   }));
   lines.push(ups.length ? 'Up: ' + ups.join(', ') : 'No lift went up this week');
+  const fl = foodWeekLine();
+  if (fl) lines.push(fl);
   return lines.join('\n');
 }
 
@@ -342,6 +346,15 @@ function renderToday() {
     h += '<div class="row" style="margin-top:14px"><span class="chip">Walk 35 to 40 min</span><span class="chip">10,000 steps</span></div>';
   }
   h += '</div>';
+
+  const ft = foodTotals(t);
+  const fleft = S.target - ft.kcal;
+  const fpct = Math.max(0, Math.min(100, S.target ? ft.kcal / S.target * 100 : 0));
+  h += '<h3>Food</h3><div class="card tight">';
+  h += '<div class="between"><div><div class="num"><b>' + kcal(ft.kcal) + '</b> <span class="small muted">of ' + kcal(S.target) + ' kcal</span></div>';
+  h += '<div class="tiny muted">' + (Math.round(ft.protein * 10) / 10) + ' of ' + S.protein + ' g protein</div></div>';
+  h += '<button class="btn sm" data-act="gotofood">' + (ft.kcal ? (fleft >= 0 ? kcal(fleft) + ' left' : kcal(-fleft) + ' over') : 'Add food') + '</button></div>';
+  h += '<div class="bar"><i style="width:' + fpct + '%"></i></div></div>';
 
   if (day.items.length) {
     h += '<div class="card">';
@@ -526,6 +539,8 @@ function renderPlan() {
     '<li><b>When to go up:</b> stay at the same weight until you hit the top of the rep range on all 3 sets with clean form, then add 2.5 kg to barbell lifts or 1 to 2 kg to dumbbell and cable lifts. The app does this sum for you.</li>' +
     '</ul></div>';
 
+  h += aiCardHtml();
+
   h += '<h3>Before you start</h3><div class="card"><ul class="small">' +
     '<li>Tell your GP you are cutting weight, as your BP tablets may need reviewing as it drops.</li>' +
     '<li>Stop and speak to the GP if you feel dizzy or light-headed.</li>' +
@@ -541,6 +556,667 @@ function renderPlan() {
 
   el('app').innerHTML = h;
 }
+
+/* ---------- food ---------- */
+
+/* Calories and protein against the plate. Local, like everything else.
+   A food is either from the staples table below (typical values per 100 g, scaled by the grams he enters)
+   or one he types in himself (calories and protein for the portion as he had it). */
+
+const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
+
+const STAPLES = [
+  // name, kcal per 100 g, protein per 100 g, a home portion in grams, what that portion is called
+  ['Masala chai (milk + sugar)', 35, 1.7, 300, 'cup'],
+  ['Tea with milk', 12, 0.8, 250, 'mug'],
+  ['Chai, no sugar', 22, 1.3, 150, 'cup'],
+  ['Coffee with milk', 30, 2, 250, 'mug'],
+  ['Milk, semi-skimmed', 47, 3.5, 250, 'glass'],
+  ['Oat milk', 45, 0.3, 250, 'glass'],
+  ['Oats, dry', 389, 17, 40, 'bowl'],
+  ['Porridge made with milk', 110, 4.8, 250, 'bowl'],
+  ['Weetabix', 362, 12, 19, 'biscuit'],
+  ['Cornflakes', 378, 7, 30, 'bowl'],
+  ['Muesli', 370, 10, 45, 'bowl'],
+  ['Granola', 450, 10, 45, 'bowl'],
+  ['Egg, boiled', 143, 12.6, 50, 'egg'],
+  ['Egg, fried', 196, 13.6, 55, 'egg'],
+  ['Omelette, 2 eggs', 155, 11, 120, 'omelette'],
+  ['Roti / chapati', 300, 9, 40, 'roti'],
+  ['Phulka (no ghee)', 260, 9, 30, 'phulka'],
+  ['Roti with ghee', 340, 8.5, 45, 'roti'],
+  ['Paratha, plain', 320, 7, 60, 'paratha'],
+  ['Aloo paratha', 260, 6, 100, 'paratha'],
+  ['Naan', 300, 9, 90, 'naan'],
+  ['Wholemeal bread', 247, 13, 40, 'slice'],
+  ['White bread', 250, 9, 36, 'slice'],
+  ['Toast with butter', 330, 8, 45, 'slice'],
+  ['Rice, cooked', 130, 2.7, 180, 'medium bowl'],
+  ['Brown rice, cooked', 123, 2.7, 180, 'bowl'],
+  ['Basmati rice, dry', 350, 8, 75, 'portion'],
+  ['Jeera rice', 150, 3, 180, 'bowl'],
+  ['Vegetable pulao', 150, 3, 200, 'plate'],
+  ['Vegetable biryani', 160, 3.5, 250, 'plate'],
+  ['Dal, plain', 100, 6, 200, 'bowl'],
+  ['Dal tadka', 110, 5.5, 200, 'bowl'],
+  ['Chana masala', 140, 6.5, 200, 'bowl'],
+  ['Rajma', 120, 6, 200, 'bowl'],
+  ['Kadhi', 85, 3, 200, 'bowl'],
+  ['Sambar', 65, 3, 200, 'bowl'],
+  ['Rasam', 30, 1, 200, 'bowl'],
+  ['Aloo gobi', 95, 2.3, 150, 'bowl'],
+  ['Bhindi sabzi', 100, 2.2, 150, 'bowl'],
+  ['Mixed vegetable sabzi', 90, 2.5, 150, 'bowl'],
+  ['Palak paneer', 150, 7, 200, 'bowl'],
+  ['Matar paneer', 160, 7.5, 200, 'bowl'],
+  ['Paneer butter masala', 220, 8, 200, 'bowl'],
+  ['Paneer tikka', 230, 15, 150, 'portion'],
+  ['Raita', 60, 3, 100, 'small bowl'],
+  ['Dahi (plain yogurt)', 61, 3.5, 125, 'small bowl'],
+  ['Lassi, sweet', 90, 3, 250, 'glass'],
+  ['Chaas (buttermilk)', 25, 1.5, 250, 'glass'],
+  ['Idli', 130, 4, 40, 'idli'],
+  ['Dosa, plain', 170, 4, 80, 'dosa'],
+  ['Masala dosa', 180, 4, 180, 'dosa'],
+  ['Upma', 150, 3.5, 200, 'bowl'],
+  ['Poha', 160, 3, 200, 'plate'],
+  ['Khichdi', 120, 4.5, 250, 'bowl'],
+  ['Uttapam', 170, 4.5, 120, 'uttapam'],
+  ['Pav bhaji', 150, 3.5, 250, 'plate with 2 pav'],
+  ['Chole bhature', 280, 7, 300, 'plate'],
+  ['Samosa, vegetable', 260, 4.5, 80, 'samosa'],
+  ['Pakora, vegetable', 280, 6, 30, 'pakora'],
+  ['Dhokla', 160, 6, 50, 'piece'],
+  ['Besan chilla', 190, 9, 70, 'chilla'],
+  ['Papad, roasted', 370, 25, 12, 'papad'],
+  ['Chivda / namkeen', 480, 10, 30, 'small bowl'],
+  ['Kheer', 140, 4, 150, 'bowl'],
+  ['Gulab jamun', 330, 4, 40, 'piece'],
+  ['Jalebi', 400, 2, 30, 'piece'],
+  ['Potato, boiled', 87, 1.9, 175, 'medium potato'],
+  ['Jacket potato', 93, 2.5, 180, 'medium potato'],
+  ['Sweet potato, baked', 86, 1.6, 180, 'medium'],
+  ['Chips, oven', 160, 2.5, 150, 'portion'],
+  ['Peas, frozen', 81, 5.4, 80, 'heaped spoon'],
+  ['Spinach', 23, 2.9, 30, 'handful'],
+  ['Mixed vegetables, frozen', 65, 3.3, 80, 'portion'],
+  ['Broccoli', 34, 2.8, 80, 'portion'],
+  ['Cucumber', 15, 0.7, 100, 'quarter cucumber'],
+  ['Tomato', 18, 0.9, 120, 'medium tomato'],
+  ['Onion', 40, 1.1, 150, 'medium onion'],
+  ['Avocado', 160, 2, 70, 'half avocado'],
+  ['Banana', 89, 1.1, 120, 'medium banana'],
+  ['Apple', 52, 0.3, 180, 'medium apple'],
+  ['Orange', 47, 0.9, 130, 'orange'],
+  ['Pear', 57, 0.4, 170, 'pear'],
+  ['Grapes', 69, 0.7, 80, 'handful'],
+  ['Strawberries', 32, 0.7, 80, 'handful'],
+  ['Mango', 60, 0.8, 150, 'half mango'],
+  ['Blueberries', 57, 0.7, 80, 'handful'],
+  ['Dates', 280, 2.5, 8, 'date'],
+  ['Almonds', 579, 21, 28, 'small handful'],
+  ['Walnuts', 654, 15, 28, 'small handful'],
+  ['Cashews', 553, 18, 28, 'small handful'],
+  ['Peanuts', 567, 26, 28, 'small handful'],
+  ['Peanut butter', 588, 25, 16, 'tbsp'],
+  ['Whey protein', 383, 80, 30, 'scoop'],
+  ['Protein bar', 360, 30, 60, 'bar'],
+  ['Chickpeas, dry', 364, 19, 50, 'portion'],
+  ['Chana dal, dry', 360, 20, 50, 'portion'],
+  ['Moong dal, dry', 347, 24, 50, 'portion'],
+  ['Toor dal, dry', 343, 22, 50, 'portion'],
+  ['Kidney beans, cooked', 127, 8.7, 80, 'heaped spoon'],
+  ['Baked beans', 80, 4.7, 200, 'half tin'],
+  ['Hummus', 166, 8, 30, '2 tbsp'],
+  ['Pasta, cooked', 150, 5.5, 200, 'plate'],
+  ['Pizza, margherita', 250, 11, 100, 'slice'],
+  ['Cheese sandwich', 280, 12, 130, 'sandwich'],
+  ['Tomato soup', 55, 0.9, 300, 'bowl'],
+  ['Ghee', 900, 0, 13, 'tbsp'],
+  ['Butter', 717, 0.9, 10, 'tsp'],
+  ['Olive oil', 884, 0, 14, 'tbsp'],
+  ['Sunflower or mustard oil', 884, 0, 14, 'tbsp'],
+  ['Sugar', 400, 0, 4, 'tsp'],
+  ['Jam', 250, 0.4, 15, 'tbsp'],
+  ['Digestive biscuit', 480, 7, 15, 'biscuit'],
+  ['Rich tea biscuit', 450, 7, 8, 'biscuit'],
+  ['Crisps', 530, 6, 25, 'bag'],
+  ['Milk chocolate', 530, 7.5, 25, '4 squares'],
+  ['Cake, sponge', 380, 5, 60, 'slice'],
+  ['Cola', 42, 0, 330, 'can'],
+  ['Orange juice', 45, 0.7, 200, 'glass'],
+  ['Beer', 43, 0.5, 568, 'pint'],
+  ['Wine', 85, 0.1, 175, 'glass']
+].map(s => ({ name: s[0], k: s[1], p: s[2], serve: s[3], label: s[4] }));
+
+let FOODDATE = null;   // the day open on the Food tab
+let FOOD = null;       // the add/edit sheet
+
+function foodDate() { return FOODDATE || todayISO(); }
+function uid() { return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+function mealItems(date, slot) {
+  const d = S.food && S.food[date];
+  return (d && d[slot]) ? d[slot] : [];
+}
+
+function foodTotals(date) {
+  let kc = 0, pr = 0;
+  MEALS.forEach(m => mealItems(date, m[0]).forEach(f => { kc += f.kcal || 0; pr += f.protein || 0; }));
+  return { kcal: Math.round(kc), protein: Math.round(pr * 10) / 10 };
+}
+
+/* his own foods first: everything he has logged before, most recent first */
+function recentFoods() {
+  const out = [], seen = {};
+  const dates = Object.keys(S.food || {}).sort().reverse();
+  for (let i = 0; i < dates.length; i++) {
+    const d = dates[i];
+    for (let m = 0; m < MEALS.length; m++) {
+      const list = mealItems(d, MEALS[m][0]);
+      for (let j = list.length - 1; j >= 0; j--) {
+        const f = list[j], key = String(f.name || '').toLowerCase();
+        if (!key || seen[key]) continue;
+        seen[key] = 1;
+        if (typeof f.k === 'number') out.push({ name: f.name, k: f.k, p: f.p, serve: f.grams || f.serve || 100, label: f.label || 'portion', mine: true });
+        else out.push({ name: f.name, fixed: true, kcal: f.kcal, protein: f.protein, mine: true });
+      }
+    }
+  }
+  return out.slice(0, 40);
+}
+
+function foodMatch(name, q) {
+  if (!q) return true;
+  const words = String(name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return q.split(/\s+/).filter(Boolean).every(w => words.some(x => x.indexOf(w) === 0));
+}
+
+function foodSuggestions(q) {
+  const query = String(q || '').trim().toLowerCase();
+  const out = [], seen = {};
+  const push = c => { const key = String(c.name).toLowerCase(); if (seen[key]) return; seen[key] = 1; out.push(c); };
+  recentFoods().filter(c => foodMatch(c.name, query)).forEach(push);
+  STAPLES.filter(s => foodMatch(s.name, query)).forEach(push);
+  return out.slice(0, 8);
+}
+
+function amountLabel(c, g) {
+  const serve = c.serve || 100, lab = c.label || 'portion';
+  if (Math.abs(g - serve) < 0.5) return '1 ' + lab;
+  const n = g / serve;
+  if (Math.abs(n - Math.round(n)) < 0.02 && Math.round(n) > 1) return Math.round(n) + ' x ' + lab;
+  return Math.round(g) + ' g';
+}
+
+function candMacros(c, g) {
+  return { kcal: Math.round((c.k || 0) * g / 100), protein: Math.round((c.p || 0) * g / 100 * 10) / 10 };
+}
+
+/* ---------- the Food tab ---------- */
+
+function renderFood() {
+  const date = foodDate(), t = todayISO();
+  const tot = foodTotals(date);
+  const left = S.target - tot.kcal;
+  const pct = Math.max(0, Math.min(100, S.target ? tot.kcal / S.target * 100 : 0));
+  const ppct = Math.max(0, Math.min(100, S.protein ? tot.protein / S.protein * 100 : 0));
+
+  let h = '<div class="brand">Food<small>Calories and protein</small></div>';
+
+  h += '<div class="between" style="margin:14px 0 0">';
+  h += '<button class="btn sm" data-act="food-prev" aria-label="day before">&lsaquo;</button>';
+  h += '<div style="text-align:center"><b>' + (date === t ? 'Today' : DAYNAME[dayKey(date)]) + '</b><div class="tiny muted">' + pretty(date) + '</div></div>';
+  h += '<button class="btn sm" data-act="food-next" aria-label="day after"' + (date >= t ? ' disabled style="opacity:.35"' : '') + '>&rsaquo;</button>';
+  h += '</div>';
+
+  h += '<div class="card">';
+  h += '<div class="between"><div><div class="big num">' + kcal(tot.kcal) + ' <span class="small muted">of ' + kcal(S.target) + '</span></div>';
+  h += '<div class="tiny muted">' + (left >= 0 ? kcal(left) + ' kcal left' : kcal(-left) + ' kcal over') + '</div></div>';
+  h += '<div style="text-align:right"><div class="num"><b>' + (Math.round(tot.protein * 10) / 10) + '</b> <span class="small muted">of ' + S.protein + ' g</span></div>';
+  h += '<div class="tiny muted">protein</div></div></div>';
+  h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
+  h += '<div class="bar" style="margin-top:6px"><i style="width:' + ppct + '%;background:linear-gradient(90deg,#4f7d5f,#77bd8f)"></i></div>';
+  h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
+  h += '</div>';
+
+  MEALS.forEach(m => {
+    const slot = m[0], name = m[1];
+    const items = mealItems(date, slot);
+    const kc = items.reduce((n, f) => n + (f.kcal || 0), 0);
+    const yItems = mealItems(addDays(date, -1), slot);
+    h += '<div class="card tight">';
+    h += '<div class="mealhead"><div><b>' + name + '</b>' + (items.length ? ' <span class="tiny muted">' + kcal(kc) + ' kcal</span>' : '') + '</div>';
+    h += '<button class="btn sm" data-act="food-add" data-slot="' + slot + '">+ Add</button></div>';
+    items.forEach(f => {
+      h += '<button class="frow" data-act="food-item" data-slot="' + slot + '" data-id="' + f.id + '">';
+      h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + (f.protein || f.protein === 0 ? (Math.round(f.protein * 10) / 10) + ' g protein' : '') + (f.ai ? ' &middot; AI estimate' : '') + '</span></span>';
+      h += '<span class="k num">' + kcal(f.kcal || 0) + '</span></button>';
+    });
+    if (!items.length && yItems.length) {
+      h += '<button class="linkish tiny" data-act="food-repeat" data-slot="' + slot + '" style="margin-top:8px">Same as yesterday</button>';
+    }
+    h += '</div>';
+  });
+
+  h += '<p class="tiny muted" style="margin-top:18px">Tap a food to change the amount or take it off. Everything stays on this phone.</p>';
+
+  el('app').innerHTML = h;
+}
+
+function foodStep(n) {
+  const d = addDays(foodDate(), n);
+  if (d > todayISO()) return;
+  FOODDATE = d;
+  renderFood();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- the add and edit sheet ---------- */
+
+function closeFoodSheet() {
+  const s = el('fsheet');
+  if (s) s.remove();
+}
+
+function openFood(slot) {
+  FOOD = { date: foodDate(), slot, step: 'list', q: '', cand: null, grams: 0, id: null };
+  renderFoodSheet();
+}
+
+function openFoodItem(slot, id) {
+  const e = mealItems(foodDate(), slot).find(f => f.id === id);
+  if (!e) return;
+  const cand = (typeof e.k === 'number')
+    ? { name: e.name, k: e.k, p: e.p, serve: e.serve || e.grams || 100, label: e.label || 'portion' }
+    : { name: e.name, fixed: true, kcal: e.kcal, protein: e.protein };
+  FOOD = { date: foodDate(), slot, step: 'amount', q: '', cand, grams: e.grams || cand.serve || 100, id: e.id };
+  renderFoodSheet();
+}
+
+function pickFood(i) {
+  const c = (FOOD && FOOD.list) ? FOOD.list[i] : null;
+  if (!c) return;
+  FOOD.cand = c;
+  FOOD.step = 'amount';
+  FOOD.grams = c.serve || 100;
+  renderFoodSheet();
+}
+
+function sugHtml() {
+  const list = foodSuggestions(FOOD ? FOOD.q : '');
+  if (FOOD) FOOD.list = list;
+  if (!list.length) {
+    return '<p class="small muted" style="padding:6px 0">Nothing by that name. Type it in yourself below.</p>' +
+      '<button class="btn wide" data-act="food-manual" style="margin-top:6px">Enter it myself</button>';
+  }
+  let h = '';
+  list.forEach((c, i) => {
+    const g = c.serve || 100;
+    const mac = c.fixed ? { kcal: c.kcal, protein: c.protein } : candMacros(c, g);
+    const amt = c.fixed ? '1 portion' : amountLabel(c, g);
+    h += '<button class="frow" data-act="food-sug" data-i="' + i + '">';
+    h += '<span class="t"><span>' + esc(c.name) + '</span><span class="s">' + (c.mine ? 'Had before' : 'Staple') + ' &middot; ' + esc(amt) + ' &middot; ' + (Math.round(mac.protein * 10) / 10) + ' g protein</span></span>';
+    h += '<span class="k num">' + kcal(mac.kcal) + '</span></button>';
+  });
+  h += '<button class="btn wide" data-act="food-manual" style="margin-top:12px">Enter it myself</button>';
+  return h;
+}
+
+function renderFoodSheet() {
+  closeFoodSheet();
+  if (!FOOD) return;
+  const slotName = (MEALS.find(m => m[0] === FOOD.slot) || ['', 'Food'])[1];
+  let h = '<div class="sheet" data-act="closesheet"><div class="inner" data-stop="1">';
+  h += '<div class="grab"></div>';
+
+  if (FOOD.step === 'list') {
+    h += '<h1 style="margin-bottom:10px">Add to ' + slotName + '</h1>';
+    if (aiKey()) {
+      h += '<label class="tiny muted" for="fsay">Say what you ate</label>';
+      h += '<div class="row" style="margin-top:4px"><input class="wide" id="fsay" data-fsay="1" placeholder="2 rotis, dal and a bowl of paneer" autocomplete="off">';
+      h += '<button class="btn sm" data-act="food-say">Go</button></div>';
+      h += '<p class="tiny muted" style="margin:8px 0 14px">Groq reads it and gives the calories and protein. You check them before they go in.</p>';
+      h += '<label class="tiny muted" for="fq">Or find a food</label>';
+      h += '<input class="wide" id="fq" data-fq="1" type="search" placeholder="Search or type a food" autocomplete="off" value="' + esc(FOOD.q) + '" style="margin-top:4px">';
+    } else {
+      h += '<input class="wide" id="fq" data-fq="1" type="search" placeholder="Search or type a food" autocomplete="off" value="' + esc(FOOD.q) + '">';
+    }
+    h += '<div id="fsug" style="margin-top:6px">' + sugHtml() + '</div>';
+  } else if (FOOD.step === 'say' && FOOD.say) {
+    h += '<h1 style="margin-bottom:4px">' + slotName + '</h1>';
+    h += '<p class="small muted" style="margin:0 0 12px">' + esc(FOOD.say.said) + '</p>';
+    if (FOOD.say.busy) {
+      h += '<div class="note">Working it out...</div>';
+    } else if (!FOOD.say.items) {
+      h += '<div class="warn">' + esc(FOOD.say.msg) + '</div>';
+      h += '<button class="btn wide" data-act="food-back" style="margin-top:12px">Back</button>';
+    } else {
+      const items = FOOD.say.items;
+      let totK = 0, totP = 0;
+      items.forEach((x, i) => { if (!FOOD.say.skip[i]) { totK += x.kcal; totP += x.protein; } });
+      h += '<p class="tiny muted" style="margin:0 0 6px">Check these. Tap one to leave it out.</p>';
+      items.forEach((x, i) => {
+        const off = FOOD.say.skip[i];
+        h += '<button class="frow" data-act="food-say-tick" data-i="' + i + '" style="opacity:' + (off ? '.4' : '1') + '">';
+        h += '<span class="t"><span>' + esc(x.name) + '</span><span class="s">' + esc(x.amount) + ' &middot; ' + (Math.round(x.protein * 10) / 10) + ' g protein</span></span>';
+        h += '<span class="k num">' + kcal(x.kcal) + '</span></button>';
+      });
+      h += '<div class="kv"><span>This adds</span><b class="num">' + kcal(Math.round(totK)) + ' kcal &middot; ' + (Math.round(totP * 10) / 10) + ' g protein</b></div>';
+      h += '<button class="btn gold wide" data-act="food-say-add" style="margin-top:14px">Add to ' + slotName + '</button>';
+      h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
+    }
+  } else {
+    const c = FOOD.cand || {};
+    h += '<h1 style="margin-bottom:4px">' + esc(c.name || 'This food') + '</h1>';
+    h += '<p class="tiny muted" style="margin:0 0 12px">' + slotName + (c.fixed ? '' : ' &middot; ' + c.k + ' kcal and ' + c.p + ' g protein per 100 g') + '</p>';
+
+    if (c.fixed) {
+      h += '<div class="card tight" style="margin:0">';
+      h += '<p class="tiny muted" style="margin:0 0 8px">You put this one in yourself. Change anything here.</p>';
+      h += '<label class="tiny muted" for="fname">Name</label>';
+      h += '<input class="wide" id="fname" data-fname="1" value="' + esc(c.name) + '" style="margin:4px 0 12px">';
+      h += '<label class="tiny muted" for="fkc">Calories</label>';
+      h += '<input class="wide num" id="fkc" inputmode="numeric" value="' + (c.kcal || '') + '" style="margin:4px 0 12px">';
+      h += '<label class="tiny muted" for="fpr">Protein, g</label>';
+      h += '<input class="wide num" id="fpr" inputmode="decimal" value="' + (c.protein || '') + '" style="margin:4px 0 0">';
+      h += '</div>';
+    } else {
+      h += '<div class="row" style="margin-top:4px"><input class="num" id="fg" data-fg="1" inputmode="decimal" value="' + (FOOD.grams || '') + '" style="width:90px"><span class="small muted">grams</span></div>';
+      const serve = c.serve || 100;
+      h += '<div class="qty">';
+      h += '<button data-act="food-qty" data-g="0.5">Half ' + esc(c.label || 'portion') + '</button>';
+      h += '<button data-act="food-qty" data-g="1">1 ' + esc(c.label || 'portion') + '</button>';
+      h += '<button data-act="food-qty" data-g="1.5">1&frac12;</button>';
+      h += '<button data-act="food-qty" data-g="2">2</button>';
+      h += '</div>';
+      const mac = candMacros(c, Number(FOOD.grams) || 0);
+      h += '<div class="note" id="fprev" style="margin-top:12px">' + esc(amountLabel(c, Number(FOOD.grams) || 0)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + (Math.round(mac.protein * 10) / 10) + ' g protein</div>';
+    }
+
+    h += '<button class="btn gold wide" data-act="food-save" style="margin-top:14px">' + (FOOD.id ? 'Save' : 'Add to ' + slotName) + '</button>';
+    if (FOOD.id) h += '<button class="btn wide" data-act="food-del" style="margin-top:8px">Take it off</button>';
+    h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
+  }
+
+  h += '</div></div>';
+  const d = document.createElement('div');
+  d.id = 'fsheet';
+  d.innerHTML = h;
+  document.body.appendChild(d);
+  const q = el('fq');
+  if (q && FOOD.step === 'list') { try { q.focus(); } catch (e) {} }
+}
+
+function paintFoodPreview() {
+  const box = el('fprev'), c = FOOD && FOOD.cand;
+  if (!box || !c) return;
+  const g = Number(FOOD.grams) || 0;
+  const mac = candMacros(c, g);
+  box.innerHTML = esc(amountLabel(c, g)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + (Math.round(mac.protein * 10) / 10) + ' g protein';
+}
+
+function saveFood() {
+  if (!FOOD) return;
+  const date = FOOD.date, slot = FOOD.slot;
+  if (!S.food) S.food = {};
+  if (!S.food[date]) S.food[date] = {};
+  if (!S.food[date][slot]) S.food[date][slot] = [];
+  const list = S.food[date][slot];
+
+  let entry;
+  if (FOOD.step === 'manual' || (FOOD.cand && FOOD.cand.fixed)) {
+    const nameEl = el('fname');
+    const name = nameEl ? nameEl.value.trim() : ((FOOD.cand && FOOD.cand.name) || '');
+    const kc = parseFloat(String((el('fkc') || {}).value || '').replace(',', '.'));
+    const pr = parseFloat(String((el('fpr') || {}).value || '').replace(',', '.'));
+    if (!name) { toast('Give it a name'); return; }
+    if (!(kc > 0)) { toast('Add the calories'); return; }
+    entry = { id: FOOD.id || uid(), name: name, amount: '1 portion', kcal: Math.round(kc), protein: Math.round((pr || 0) * 10) / 10 };
+  } else {
+    const c = FOOD.cand;
+    const g = Number(FOOD.grams) || 0;
+    if (!c || !(g > 0)) { toast('Enter the grams'); return; }
+    const mac = candMacros(c, g);
+    entry = { id: FOOD.id || uid(), name: c.name, amount: amountLabel(c, g), grams: g, k: c.k, p: c.p, serve: c.serve, label: c.label, kcal: mac.kcal, protein: mac.protein };
+  }
+
+  if (FOOD.id) {
+    const i = list.findIndex(f => f.id === FOOD.id);
+    if (i >= 0) list[i] = entry; else list.push(entry);
+  } else list.push(entry);
+
+  save();
+  const wasEdit = !!FOOD.id;
+  FOOD = null;
+  closeFoodSheet();
+  setTab('food');
+  toast(wasEdit ? 'Saved' : entry.name + ' added');
+}
+
+function delFood() {
+  if (!FOOD || !FOOD.id) return;
+  const list = mealItems(FOOD.date, FOOD.slot);
+  const i = list.findIndex(f => f.id === FOOD.id);
+  if (i >= 0) list.splice(i, 1);
+  save();
+  FOOD = null;
+  closeFoodSheet();
+  setTab('food');
+  toast('Taken off');
+}
+
+function repeatMeal(slot) {
+  const date = foodDate(), y = addDays(date, -1);
+  const items = mealItems(y, slot).map(f => Object.assign({}, f, { id: uid() }));
+  if (!items.length) return;
+  if (!S.food[date]) S.food[date] = {};
+  S.food[date][slot] = (S.food[date][slot] || []).concat(items);
+  save();
+  renderFood();
+  toast(items.length === 1 ? items[0].name + ' added' : items.length + ' foods added');
+}
+
+function foodWeekLine() {
+  const t = todayISO();
+  let days = 0, kc = 0, pr = 0;
+  for (let i = 0; i < 7; i++) {
+    const tot = foodTotals(addDays(t, -i));
+    if (tot.kcal > 0) { days++; kc += tot.kcal; pr += tot.protein; }
+  }
+  if (!days) return null;
+  return 'Food: ' + kcal(Math.round(kc / days)) + ' kcal and ' + Math.round(pr / days) + ' g protein a day, over ' + days + ' logged ' + (days === 1 ? 'day' : 'days');
+}
+
+
+/* ---------- AI, with his own Groq key ----------
+   The key is kept in its own store, outside the log, so it never rides along in a backup.
+   Nothing is sent anywhere until he taps. If there is no key, the app works without it. */
+
+const AI_STORE = 'rudra.groq';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = ['qwen/qwen3.8-27b', 'qwen/qwen3.6-27b'];
+
+function aiKey() {
+  try { return localStorage.getItem(AI_STORE) || ''; } catch (e) { return ''; }
+}
+function setAiKey(k) {
+  try { if (k) localStorage.setItem(AI_STORE, k); else localStorage.removeItem(AI_STORE); } catch (e) {}
+}
+function aiModel() { return S.aiModel || GROQ_MODELS[0]; }
+
+function groqOnce(key, model, prompt, signal) {
+  const body = {
+    model: model,
+    temperature: 0,
+    max_tokens: 700,
+    messages: [
+      { role: 'system', content: 'You turn what someone says they ate into JSON. Reply with JSON only, no prose, no code fences.' },
+      { role: 'user', content: prompt }
+    ]
+  };
+  if (/qwen/i.test(model)) body.reasoning_effort = 'none';   // Qwen thinks out loud otherwise
+  return fetch(GROQ_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+    body: JSON.stringify(body),
+    signal: signal
+  }).then(async r => {
+    if (!r.ok) {
+      const txt = await r.text();
+      const err = new Error('Groq said ' + r.status);
+      err.status = r.status;
+      err.body = txt.slice(0, 300);
+      throw err;
+    }
+    const j = await r.json();
+    const msg = ((j.choices || [])[0] || {}).message || {};
+    return { model: model, text: msg.content || '' };
+  });
+}
+
+/* the models Groq has now, if the ones above have been retired */
+function groqModels(key) {
+  return fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: 'Bearer ' + key } })
+    .then(r => r.ok ? r.json() : { data: [] })
+    .then(j => (j.data || []).map(m => m.id)
+      .filter(id => !/guard|whisper|tts|embed|moderation/i.test(id))
+      .filter(id => /qwen|llama|gpt-oss|kimi|deepseek|mistral|gemma/i.test(id))
+      .sort((a, b) => (/qwen/i.test(b) ? 1 : 0) - (/qwen/i.test(a) ? 1 : 0)))
+    .catch(() => []);
+}
+
+async function groqAsk(prompt) {
+  const key = aiKey();
+  if (!key) { const e = new Error('No key'); e.nokey = true; throw e; }
+  const ctrl = ('AbortController' in window) ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 25000);
+  const gone = e => e && (e.status === 404 || e.status === 400 || e.status === 410);
+  try {
+    const tried = [aiModel()].concat(GROQ_MODELS.filter(m => m !== aiModel()));
+    let last = null;
+    for (let i = 0; i < tried.length; i++) {
+      try { return await groqOnce(key, tried[i], prompt, ctrl ? ctrl.signal : undefined); }
+      catch (e) { last = e; if (!gone(e)) throw e; }
+    }
+    const list = await groqModels(key);
+    for (let i = 0; i < Math.min(2, list.length); i++) {
+      try { return await groqOnce(key, list[i], prompt, ctrl ? ctrl.signal : undefined); }
+      catch (e) { last = e; if (!gone(e)) throw e; }
+    }
+    throw last || new Error('No model answered');
+  } finally { clearTimeout(timer); }
+}
+
+/* what he said, as foods: name, amount, kcal, protein for what he ate */
+function parseFoodJson(text) {
+  const raw = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  const tries = [raw];
+  const obj = raw.match(/\{[\s\S]*\}/);
+  const arrM = raw.match(/\[[\s\S]*\]/);
+  if (obj) tries.push(obj[0]);
+  if (arrM) tries.push(arrM[0]);
+  for (let t = 0; t < tries.length; t++) {
+    let j;
+    try { j = JSON.parse(tries[t]); } catch (e) { continue; }
+    const arr = Array.isArray(j) ? j
+      : Array.isArray(j.items) ? j.items
+      : Array.isArray(j.foods) ? j.foods
+      : (j && j.name ? [j] : null);
+    if (!arr) continue;
+    const out = arr.map(x => ({
+      name: String(x.name || x.food || '').trim(),
+      amount: String(x.amount || (x.grams ? Math.round(Number(x.grams)) + ' g' : '1 portion')).trim(),
+      grams: Number(x.grams) > 0 ? Math.round(Number(x.grams)) : null,
+      kcal: Math.round(Number(x.kcal || x.calories) || 0),
+      protein: Math.round((Number(x.protein || x.protein_g) || 0) * 10) / 10
+    })).filter(x => x.name && x.kcal > 0);
+    if (out.length) return out;
+  }
+  return null;
+}
+
+function foodPrompt(said) {
+  return 'What they ate, in their words: "' + said + '"\n\n' +
+    'They are in the UK, eating home-cooked Indian food and British basics, and cutting weight on ' + kcal(S.target) + ' kcal and ' + S.protein + ' g protein a day.\n' +
+    'Reply with JSON only, in this shape:\n' +
+    '{"items":[{"name":"Dal tadka","amount":"1 bowl","grams":200,"kcal":220,"protein":11}]}\n' +
+    'One item per food. Split a combined dish into its parts. kcal and protein are for the amount they actually ate, using typical home values. ' +
+    'If they gave a count ("2 rotis"), put it in amount and give the values for both. Do not add advice or any text outside the JSON.';
+}
+
+async function sayFood() {
+  const box = el('fsay');
+  const said = box ? box.value.trim() : '';
+  if (!said) { toast('Say what you ate first'); return; }
+  FOOD.step = 'say';
+  FOOD.say = { said: said, busy: true, items: null, skip: {}, msg: '' };
+  renderFoodSheet();
+  try {
+    const r = await groqAsk(foodPrompt(said));
+    const items = parseFoodJson(r.text);
+    if (!items) { FOOD.say = { said: said, busy: false, items: null, skip: {}, msg: 'Groq answered, but not with foods. Try again, or type it in yourself.' }; renderFoodSheet(); return; }
+    FOOD.say = { said: said, busy: false, items: items, skip: {}, msg: '' };
+    renderFoodSheet();
+  } catch (e) {
+    const msg = e && e.nokey ? 'Add your Groq key in Plan first.' :
+      (e && e.name === 'AbortError') ? 'Groq took too long. Try again.' :
+      (e && e.status === 401) ? 'Groq refused the key. Check it in Plan.' :
+      'Groq did not answer. Type it in yourself.';
+    FOOD.say = { said: said, busy: false, items: null, skip: {}, msg: msg };
+    renderFoodSheet();
+  }
+}
+
+function sayAdd() {
+  if (!FOOD || !FOOD.say || !FOOD.say.items) return;
+  const date = FOOD.date, slot = FOOD.slot;
+  if (!S.food[date]) S.food[date] = {};
+  if (!S.food[date][slot]) S.food[date][slot] = [];
+  let n = 0;
+  FOOD.say.items.forEach((x, i) => {
+    if (FOOD.say.skip[i]) return;
+    S.food[date][slot].push({ id: uid(), name: x.name, amount: x.amount, grams: x.grams, kcal: x.kcal, protein: x.protein, ai: true });
+    n++;
+  });
+  if (!n) { toast('Nothing ticked'); return; }
+  save();
+  FOOD = null;
+  closeFoodSheet();
+  setTab('food');
+  toast(n === 1 ? 'One food added' : n + ' foods added');
+}
+
+async function aiTest() {
+  const st = el('aistat');
+  if (st) st.textContent = 'Asking Groq...';
+  try {
+    const r = await groqAsk('Reply with ONLY this JSON: {"items":[{"name":"test","amount":"1","grams":1,"kcal":1,"protein":0}]}');
+    const ok = !!parseFoodJson(r.text);
+    if (st) st.innerHTML = ok ? 'Working. Groq answered with ' + esc(r.model) + '.' : 'Groq answered, but not in the shape the app expects. Try another model, or type foods in yourself.';
+  } catch (e) {
+    if (st) st.textContent = (e && e.status === 401) ? 'Groq refused the key. Check it and paste it again.' : 'Groq did not answer. ' + ((e && e.message) || '');
+  }
+}
+
+/* the key, in Plan */
+function aiCardHtml() {
+  const key = aiKey();
+  let h = '<h3>AI, with your Groq key</h3><div class="card">';
+  if (key) {
+    h += '<p class="small" style="margin:0 0 10px">Connected. In Food, tap <b>Say what you ate</b> and Groq works out the calories and protein. You check them before they go in.</p>';
+    h += '<div class="row" style="flex-wrap:wrap"><button class="btn sm" data-act="ai-test">Test the key</button><button class="btn sm" data-act="ai-forget">Remove the key</button></div>';
+    h += '<div id="aistat" class="tiny muted" style="margin-top:10px">The key stays on this phone. It is not in a backup.</div>';
+  } else {
+    h += '<p class="small" style="margin:0 0 10px">Add your own Groq key and you can say what you ate in a sentence; the app works out the calories and protein and you check them first.</p>';
+    h += '<input class="wide" id="aikey" type="password" autocomplete="off" placeholder="gsk_...">';
+    h += '<button class="btn gold wide" style="margin-top:10px" data-act="ai-save">Save the key</button>';
+    h += '<div id="aistat" class="tiny muted" style="margin-top:10px">Free to make at console.groq.com/keys. The key stays on this phone and is never in a backup. Groq may charge for what it reads, depending on your plan.</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 
 /* ---------- the exercise sheet ---------- */
 
@@ -671,6 +1347,41 @@ document.addEventListener('click', e => {
     copy(text);
     return;
   }
+  if (act === 'gotofood') { setTab('food'); return; }
+  if (act === 'food-add') { openFood(t.dataset.slot); return; }
+  if (act === 'food-item') { openFoodItem(t.dataset.slot, t.dataset.id); return; }
+  if (act === 'food-prev') { foodStep(-1); return; }
+  if (act === 'food-next') { foodStep(1); return; }
+  if (act === 'food-sug') { pickFood(Number(t.dataset.i)); return; }
+  if (act === 'food-manual') { FOOD.step = 'manual'; FOOD.cand = { name: '', fixed: true }; renderFoodSheet(); return; }
+  if (act === 'food-back') { FOOD.step = 'list'; FOOD.cand = null; renderFoodSheet(); return; }
+  if (act === 'food-qty') {
+    if (!FOOD || !FOOD.cand) return;
+    FOOD.grams = Math.round((Number(t.dataset.g) || 1) * (FOOD.cand.serve || 100));
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'food-say') { sayFood(); return; }
+  if (act === 'food-say-add') { sayAdd(); return; }
+  if (act === 'food-say-tick') {
+    const i = Number(t.dataset.i);
+    if (FOOD && FOOD.say && FOOD.say.items) { FOOD.say.skip[i] = !FOOD.say.skip[i]; renderFoodSheet(); }
+    return;
+  }
+  if (act === 'ai-save') {
+    const v = el('aikey');
+    const k = v ? String(v.value || '').trim() : '';
+    if (!k) { toast('Paste the key first'); return; }
+    setAiKey(k);
+    renderPlan();
+    toast('Key saved on this phone');
+    return;
+  }
+  if (act === 'ai-forget') { setAiKey(''); renderPlan(); toast('Key removed'); return; }
+  if (act === 'ai-test') { aiTest(); return; }
+  if (act === 'food-save') { saveFood(); return; }
+  if (act === 'food-del') { delFood(); return; }
+  if (act === 'food-repeat') { repeatMeal(t.dataset.slot); return; }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -685,6 +1396,17 @@ document.addEventListener('click', e => {
 
 document.addEventListener('input', e => {
   const i = e.target;
+  if (i.dataset && i.dataset.fq !== undefined) {
+    if (FOOD) FOOD.q = i.value;
+    const box = el('fsug');
+    if (box && FOOD && FOOD.step === 'list') box.innerHTML = sugHtml();
+    return;
+  }
+  if (i.dataset && i.dataset.fg !== undefined) {
+    if (FOOD) FOOD.grams = Number(String(i.value).replace(',', '.')) || 0;
+    paintFoodPreview();
+    return;
+  }
   if (i.dataset && i.dataset.set) {
     const exId = i.dataset.set, idx = Number(i.dataset.i), f = i.dataset.f;
     const date = i.dataset.date;
@@ -705,6 +1427,14 @@ document.addEventListener('input', e => {
     save();
     return;
   }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const t = e.target;
+  if (!t || !t.dataset) return;
+  if (t.dataset.fsay !== undefined) { e.preventDefault(); sayFood(); return; }
+  if (t.dataset.fq !== undefined) { e.preventDefault(); if (FOOD && FOOD.list && FOOD.list[0]) pickFood(0); return; }
 });
 
 document.addEventListener('change', e => {
@@ -751,18 +1481,23 @@ function fallbackCopy(text) {
 document.getElementById('tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
-  TAB = b.dataset.tab;
-  Array.from(document.querySelectorAll('#tabs button')).forEach(x => x.classList.toggle('on', x === b));
-  render();
-  window.scrollTo(0, 0);
+  setTab(b.dataset.tab);
 });
 
 /* ---------- boot ---------- */
 
 function render() {
   if (TAB === 'today') renderToday();
+  else if (TAB === 'food') renderFood();
   else if (TAB === 'body') renderBody();
   else renderPlan();
+}
+
+function setTab(name) {
+  TAB = name;
+  Array.from(document.querySelectorAll('#tabs button')).forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  render();
+  window.scrollTo(0, 0);
 }
 
 if ('serviceWorker' in navigator) {

@@ -1681,7 +1681,7 @@ function feelWeekLine() {
     });
   }
   if (!meals) return null;
-  const bits = FEEL.filter(f => count[f[0]]).map(f => f[1].toLowerCase() + ' ' + count[f[0]]);
+  const bits = FEEL.filter(f => count[f[0]]).map(f => f[1].toLowerCase() + ' (' + count[f[0]] + ')');
   return 'Meals noted: ' + bits.join(', ') + ' over ' + meals + (meals === 1 ? ' meal' : ' meals');
 }
 

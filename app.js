@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10 };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [] };
 }
 function load() {
   try {
@@ -141,6 +141,7 @@ function load() {
     if (!out.med || typeof out.med !== 'object') out.med = {};
     if (!Array.isArray(out.journal)) out.journal = [];
     if (!out.walks || typeof out.walks !== 'object') out.walks = {};
+    if (!Array.isArray(out.found)) out.found = [];
     return out;
   } catch (e) { return blank(); }
 }
@@ -760,6 +761,7 @@ function foodSuggestions(q) {
 
 function amountLabel(c, g) {
   const serve = c.serve || 100, lab = c.label || 'portion';
+  if (lab === '100 g') return Math.round(g) + ' g';
   if (Math.abs(g - serve) < 0.5) return '1 ' + lab;
   const n = g / serve;
   if (Math.abs(n - Math.round(n)) < 0.02 && Math.round(n) > 1) return Math.round(n) + ' x ' + lab;
@@ -768,6 +770,113 @@ function amountLabel(c, g) {
 
 function candMacros(c, g) {
   return { kcal: Math.round((c.k || 0) * g / 100), protein: Math.round((c.p || 0) * g / 100 * 10) / 10 };
+}
+
+/* ---------- barcode ----------
+   Camera scan with the browser's own detector, or the number typed off the packet.
+   The lookup is Open Food Facts: free, no key, and it answers with per 100 g numbers. */
+
+let SCAN = null;   // {stream, timer}
+
+function scanStop() {
+  if (!SCAN) return;
+  if (SCAN.timer) clearInterval(SCAN.timer);
+  if (SCAN.stream) SCAN.stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+  SCAN = null;
+}
+
+function canScan() { return ('BarcodeDetector' in window) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia; }
+
+async function scanStart() {
+  if (SCAN) return;
+  if (!canScan()) { if (FOOD) { FOOD.scanMsg = 'This browser cannot scan with the camera. Type the number off the packet instead.'; renderFoodSheet(); } return; }
+  const v = el('scan-cam');
+  if (!v) return;
+  try {
+    SCAN = { stream: await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }), timer: null };
+  } catch (e) {
+    if (FOOD) { FOOD.scanMsg = 'The camera was not allowed. Type the number off the packet instead.'; renderFoodSheet(); }
+    return;
+  }
+  v.srcObject = SCAN.stream;
+  try { await v.play(); } catch (e) {}
+  let det = null;
+  try { det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] }); } catch (e) { det = null; }
+  if (!det) { scanStop(); return; }
+  SCAN.timer = setInterval(async () => {
+    try {
+      const c = await det.detect(v);
+      if (c && c[0] && c[0].rawValue) { const code = c[0].rawValue; scanStop(); lookupBarcode(code); }
+    } catch (e) {}
+  }, 350);
+}
+
+function packetFrom(j) {
+  const pr = j && j.product;
+  if (!pr) return null;
+  const nu = pr.nutriments || {};
+  let k = Number(nu['energy-kcal_100g']);
+  if (!(k > 0)) { const kj = Number(nu['energy_100g'] || nu['energy-kj_100g']); if (kj > 0) k = kj / 4.184; }
+  const p = Number(nu['proteins_100g']);
+  if (!(k > 0)) return null;
+  if (k > 900 || k < 0) return null;
+  const name = String(pr.product_name || '').trim();
+  if (!name) return null;
+  const brand = String(pr.brands || '').split(',')[0].trim();
+  let packet = 0;
+  const qty = String(pr.product_quantity || pr.quantity || '').match(/(\d+(?:\.\d+)?)\s*(g|ml)\b/i);
+  if (qty && Number(qty[1]) > 0 && Number(qty[1]) <= 2000) packet = Math.round(Number(qty[1]));
+  return { name: name + (brand ? ' (' + brand + ')' : ''), k: Math.round(k), p: Math.round((p > 0 ? p : 0) * 10) / 10, serve: 100, label: '100 g', packet: packet, src: 'Open Food Facts' };
+}
+
+async function lookupBarcode(code) {
+  if (!FOOD) return;
+  const digits = String(code || '').replace(/\D/g, '');
+  if (!digits) { toast('Type the number off the packet'); return; }
+  scanStop();
+  const kept = (S.found || []).find(f => f.code === digits);
+  if (kept) {
+    FOOD.cand = Object.assign({}, kept);
+    FOOD.step = 'amount';
+    FOOD.grams = kept.serve || 100;
+    FOOD.scanMsg = '';
+    renderFoodSheet();
+    toast('Saved packet');
+    return;
+  }
+  if (navigator.onLine === false) {
+    FOOD.scanMsg = 'You are offline. Barcodes are looked up online, so type the calories off the packet instead.';
+    renderFoodSheet();
+    return;
+  }
+  FOOD.scanBusy = true;
+  FOOD.scanMsg = 'Looking up ' + digits + '...';
+  renderFoodSheet();
+  let got = null, failed = false;
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + digits + '.json?fields=product_name,brands,nutriments,quantity,product_quantity,serving_size', { headers: { 'Accept': 'application/json' } });
+    if (r.ok) { const j = await r.json(); if (j && j.status !== 0) got = packetFrom(j); }
+    else failed = true;
+  } catch (e) { failed = true; }
+  if (!FOOD) return;
+  FOOD.scanBusy = false;
+  if (!got) {
+    FOOD.scanMsg = failed
+      ? 'The lookup did not answer. Check the signal, or enter the numbers yourself.'
+      : 'No packet found for ' + digits + '. Enter the numbers yourself.';
+    renderFoodSheet();
+    return;
+  }
+  got.code = digits;
+  S.found = (S.found || []).filter(f => f.code !== digits);
+  S.found.unshift(got);
+  if (S.found.length > 60) S.found.length = 60;
+  save();
+  FOOD.cand = got;
+  FOOD.step = 'amount';
+  FOOD.grams = got.serve || 100;
+  FOOD.scanMsg = '';
+  renderFoodSheet();
 }
 
 /* ---------- the Food tab ---------- */
@@ -788,14 +897,12 @@ function renderFood() {
   h += '<button class="btn sm" data-act="food-next" aria-label="day after"' + (date >= t ? ' disabled style="opacity:.35"' : '') + '>&rsaquo;</button>';
   h += '</div>';
 
-  h += '<div class="card">';
-  h += '<div class="between"><div><div class="big num">' + kcal(tot.kcal) + ' <span class="small muted">of ' + kcal(S.target) + '</span></div>';
-  h += '<div class="tiny muted">' + (left >= 0 ? kcal(left) + ' kcal left' : kcal(-left) + ' kcal over') + '</div></div>';
-  h += '<div style="text-align:right"><div class="num"><b>' + (Math.round(tot.protein * 10) / 10) + '</b> <span class="small muted">of ' + S.protein + ' g</span></div>';
-  h += '<div class="tiny muted">protein</div></div></div>';
-  h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
-  h += '<div class="bar" style="margin-top:6px"><i style="width:' + ppct + '%;background:linear-gradient(90deg,#4f7d5f,#77bd8f)"></i></div>';
-  h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
+  h += '<div class="card day">';
+  h += '<div class="eyebrow">' + (date === t ? 'Today so far' : pretty(date)) + '</div>';
+  h += '<div class="dnum num">' + (left >= 0 ? kcal(left) : '-' + kcal(-left)) + '<span class="unit">' + (left >= 0 ? 'kcal left' : 'kcal over') + '</span></div>';
+  h += '<div class="mtrack"><div class="mrow"><span class="mlab">Calories</span><span class="mbar"><i style="width:' + pct + '%"></i></span><span class="mval num">' + kcal(tot.kcal) + ' / ' + kcal(S.target) + '</span></div>';
+  h += '<div class="mrow"><span class="mlab">Protein</span><span class="mbar"><i class="p" style="width:' + ppct + '%"></i></span><span class="mval num">' + (Math.round(tot.protein * 10) / 10) + ' / ' + S.protein + ' g</span></div></div>';
+  h += '<p class="tiny muted" style="margin:12px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
   h += '</div>';
 
   MEALS.forEach(m => {
@@ -804,8 +911,9 @@ function renderFood() {
     const kc = items.reduce((n, f) => n + (f.kcal || 0), 0);
     const yItems = mealItems(addDays(date, -1), slot);
     h += '<div class="card tight">';
-    h += '<div class="mealhead"><div><b>' + name + '</b>' + (items.length ? ' <span class="tiny muted">' + kcal(kc) + ' kcal</span>' : '') + '</div>';
-    h += '<button class="btn sm" data-act="food-add" data-slot="' + slot + '">+ Add</button></div>';
+    h += '<div class="mealhead"><div class="mname">' + name + (items.length ? '<span class="mk num">' + kcal(kc) + '</span>' : '') + '</div>';
+    h += '<button class="btn sm' + (items.length ? '' : ' quiet') + '" data-act="food-add" data-slot="' + slot + '">' + (items.length ? '+ Add' : 'Add') + '</button></div>';
+    if (!items.length) h += '<p class="tiny muted" style="margin:8px 0 0">Nothing here yet.</p>';
     items.forEach(f => {
       h += '<button class="frow" data-act="food-item" data-slot="' + slot + '" data-id="' + f.id + '">';
       h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + (f.protein || f.protein === 0 ? (Math.round(f.protein * 10) / 10) + ' g protein' : '') + (f.ai ? ' &middot; AI estimate' : '') + '</span></span>';
@@ -833,6 +941,7 @@ function foodStep(n) {
 /* ---------- the add and edit sheet ---------- */
 
 function closeFoodSheet() {
+  scanStop();
   const s = el('fsheet');
   if (s) s.remove();
 }
@@ -882,6 +991,7 @@ function sugHtml() {
 }
 
 function renderFoodSheet() {
+  scanStop();
   closeFoodSheet();
   if (!FOOD) return;
   const slotName = (MEALS.find(m => m[0] === FOOD.slot) || ['', 'Food'])[1];
@@ -900,7 +1010,27 @@ function renderFoodSheet() {
     } else {
       h += '<input class="wide" id="fq" data-fq="1" type="search" placeholder="Search or type a food" autocomplete="off" value="' + esc(FOOD.q) + '">';
     }
+    h += '<div class="grid2" style="margin-top:10px">';
+    h += '<button class="btn" data-act="food-scan">Scan a barcode</button>';
+    h += '<button class="btn" data-act="food-manual">Enter it myself</button>';
+    h += '</div>';
     h += '<div id="fsug" style="margin-top:6px">' + sugHtml() + '</div>';
+  } else if (FOOD.step === 'scan') {
+    h += '<h1 style="margin-bottom:4px">Scan a barcode</h1>';
+    h += '<p class="tiny muted" style="margin:0 0 12px">' + (canScan()
+      ? 'Point the camera at the barcode on the packet. It reads it by itself, then looks the packet up.'
+      : 'This browser cannot use the camera to scan. Type the number under the barcode instead.') + '</p>';
+    if (canScan()) {
+      h += '<video id="scan-cam" autoplay playsinline muted style="width:100%;border-radius:14px;background:#000;min-height:210px;object-fit:cover"></video>';
+    }
+    h += '<label class="tiny muted" for="scan-code" style="display:block;margin-top:12px">Or type the number under the barcode</label>';
+    h += '<div class="row" style="margin-top:4px"><input class="wide num" id="scan-code" inputmode="numeric" placeholder="e.g. 3017620422003" autocomplete="off">';
+    h += '<button class="btn sm" data-act="scan-lookup">Look up</button></div>';
+    if (FOOD.scanMsg) h += '<div class="' + (FOOD.scanBusy ? 'note' : 'warn') + '" style="margin-top:12px">' + esc(FOOD.scanMsg) + '</div>';
+    if (!FOOD.scanBusy) {
+      h += '<button class="btn wide" data-act="food-manual" style="margin-top:12px">Enter it myself</button>';
+      h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
+    }
   } else if (FOOD.step === 'say' && FOOD.say) {
     h += '<h1 style="margin-bottom:4px">' + slotName + '</h1>';
     h += '<p class="small muted" style="margin:0 0 12px">' + esc(FOOD.say.said) + '</p>';
@@ -927,7 +1057,7 @@ function renderFoodSheet() {
   } else {
     const c = FOOD.cand || {};
     h += '<h1 style="margin-bottom:4px">' + esc(c.name || 'This food') + '</h1>';
-    h += '<p class="tiny muted" style="margin:0 0 12px">' + slotName + (c.fixed ? '' : ' &middot; ' + c.k + ' kcal and ' + c.p + ' g protein per 100 g') + '</p>';
+    h += '<p class="tiny muted" style="margin:0 0 12px">' + slotName + (c.fixed ? '' : ' &middot; ' + c.k + ' kcal and ' + c.p + ' g protein per 100 g') + (c.packet ? ' &middot; packet is ' + c.packet + ' g' : '') + (c.src ? ' &middot; ' + esc(c.src) : '') + '</p>';
 
     if (c.fixed) {
       h += '<div class="card tight" style="margin:0">';
@@ -941,12 +1071,13 @@ function renderFoodSheet() {
       h += '</div>';
     } else {
       h += '<div class="row" style="margin-top:4px"><input class="num" id="fg" data-fg="1" inputmode="decimal" value="' + (FOOD.grams || '') + '" style="width:90px"><span class="small muted">grams</span></div>';
-      const serve = c.serve || 100;
+      const per100 = (c.label === '100 g');
+      const lab = (m) => per100 ? (Math.round((c.serve || 100) * m) + ' g') : (m === 0.5 ? 'Half ' + esc(c.label || 'portion') : m + ' ' + esc(c.label || 'portion'));
       h += '<div class="qty">';
-      h += '<button data-act="food-qty" data-g="0.5">Half ' + esc(c.label || 'portion') + '</button>';
-      h += '<button data-act="food-qty" data-g="1">1 ' + esc(c.label || 'portion') + '</button>';
-      h += '<button data-act="food-qty" data-g="1.5">1&frac12;</button>';
-      h += '<button data-act="food-qty" data-g="2">2</button>';
+      h += '<button data-act="food-qty" data-g="0.5">' + lab(0.5) + '</button>';
+      h += '<button data-act="food-qty" data-g="1">' + lab(1) + '</button>';
+      h += '<button data-act="food-qty" data-g="1.5">' + (per100 ? lab(1.5) : '1&frac12;') + '</button>';
+      h += '<button data-act="food-qty" data-g="2">' + (per100 ? lab(2) : '2') + '</button>';
       h += '</div>';
       const mac = candMacros(c, Number(FOOD.grams) || 0);
       h += '<div class="note" id="fprev" style="margin-top:12px">' + esc(amountLabel(c, Number(FOOD.grams) || 0)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + (Math.round(mac.protein * 10) / 10) + ' g protein</div>';
@@ -964,6 +1095,7 @@ function renderFoodSheet() {
   document.body.appendChild(d);
   const q = el('fq');
   if (q && FOOD.step === 'list') { try { q.focus(); } catch (e) {} }
+  if (FOOD.step === 'scan') { const c = el('scan-code'); if (c && !canScan()) { try { c.focus(); } catch (e) {} } else { scanStart(); } }
 }
 
 function paintFoodPreview() {
@@ -1711,7 +1843,9 @@ document.addEventListener('click', e => {
   if (act === 'food-prev') { foodStep(-1); return; }
   if (act === 'food-next') { foodStep(1); return; }
   if (act === 'food-sug') { pickFood(Number(t.dataset.i)); return; }
-  if (act === 'food-manual') { FOOD.step = 'manual'; FOOD.cand = { name: '', fixed: true }; renderFoodSheet(); return; }
+  if (act === 'food-manual') { scanStop(); FOOD.step = 'manual'; FOOD.cand = { name: '', fixed: true }; renderFoodSheet(); return; }
+  if (act === 'food-scan') { FOOD.step = 'scan'; FOOD.scanMsg = ''; FOOD.scanBusy = false; renderFoodSheet(); return; }
+  if (act === 'scan-lookup') { const i = el('scan-code'); lookupBarcode(i ? i.value : ''); return; }
   if (act === 'food-back') { FOOD.step = 'list'; FOOD.cand = null; renderFoodSheet(); return; }
   if (act === 'food-qty') {
     if (!FOOD || !FOOD.cand) return;
@@ -1793,6 +1927,7 @@ document.addEventListener('keydown', e => {
   if (!t || !t.dataset) return;
   if (t.dataset.fsay !== undefined) { e.preventDefault(); sayFood(); return; }
   if (t.dataset.fq !== undefined) { e.preventDefault(); if (FOOD && FOOD.list && FOOD.list[0]) pickFood(0); return; }
+  if (t.id === 'scan-code') { e.preventDefault(); lookupBarcode(t.value); return; }
 });
 
 document.addEventListener('change', e => {

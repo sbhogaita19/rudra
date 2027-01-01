@@ -327,6 +327,22 @@ function viewDate() {
 
 /* ---------- Today ---------- */
 
+function greetWord() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+function greetLine(date, before, day) {
+  if (before) return 'Nothing to prove yet. Your first session is Monday.';
+  const st = setsDone(date);
+  const ft = foodTotals(date);
+  if (!day.items.length) return 'A rest day. Walk, eat well, sleep early.';
+  if (!st.done && !ft.kcal) return 'One session, one plate at a time. Start when you are ready.';
+  if (st.done && st.done < st.total) return 'You have started. That is the hard part done.';
+  if (st.done >= st.total) return 'Session done. The rest of the day is yours.';
+  return 'Gently does it.';
+}
+
 function renderToday() {
   const t = todayISO();
   const before = t < S.start;
@@ -340,8 +356,10 @@ function renderToday() {
   h += '<div class="chip ' + (before ? 'soft' : '') + '">' + (before ? 'Starts Mon 4 Jan' : 'Week ' + weekNo()) + '</div></div>';
   h += '<div class="rule"></div>';
 
+  h += '<div class="greet"><div class="hi">' + greetWord() + ', Sandeep</div><div class="hl">' + esc(greetLine(t, before, day)) + '</div></div>';
+
   if (before) {
-    h += '<div class="card tight note">Your plan starts Monday 4 January. First session: Push + Pull-Ups. Enter your starting weights now so the first session is ready.</div>';
+    h += '<div class="card tight note">Your plan starts Monday 4 January, with Push + Pull-Ups. Nothing to prove today. When you are ready, put your starting weights in and the first session will be waiting.</div>';
   }
 
   h += ringsCard(t, true);
@@ -378,6 +396,8 @@ function renderToday() {
     '<li>Walk 35 to 40 minutes, aiming for 10,000 steps, separate from the session.</li>' +
     '<li>No max lifts and no breath-holding. Leave 1 or 2 reps in the tank and breathe out on every rep.</li>' +
     '</ul></div>';
+
+  h += '<p class="foot">One day at a time.</p>';
 
   el('app').innerHTML = h;
   paintTimer();
@@ -905,6 +925,8 @@ function renderFood() {
   h += '<p class="tiny muted" style="margin:12px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
   h += '</div>';
 
+  if (!tot.kcal) h += '<p class="ringnudge" style="margin:16px 0 2px">Nothing logged yet today. Add things as you eat, and the rings fill as you go.</p>';
+
   MEALS.forEach(m => {
     const slot = m[0], name = m[1];
     const items = mealItems(date, slot);
@@ -913,7 +935,7 @@ function renderFood() {
     h += '<div class="card tight">';
     h += '<div class="mealhead"><div class="mname">' + name + (items.length ? '<span class="mk num">' + kcal(kc) + '</span>' : '') + '</div>';
     h += '<button class="btn sm' + (items.length ? '' : ' quiet') + '" data-act="food-add" data-slot="' + slot + '">' + (items.length ? '+ Add' : 'Add') + '</button></div>';
-    if (!items.length) h += '<p class="tiny muted" style="margin:8px 0 0">Nothing here yet.</p>';
+    if (!items.length) h += '<p class="tiny muted" style="margin:8px 0 0">Nothing yet.</p>';
     items.forEach(f => {
       h += '<button class="frow" data-act="food-item" data-slot="' + slot + '" data-id="' + f.id + '">';
       h += '<span class="t"><span>' + esc(f.name) + '</span><span class="s">' + esc(f.amount || '') + (f.amount ? ' &middot; ' : '') + (f.protein || f.protein === 0 ? (Math.round(f.protein * 10) / 10) + ' g protein' : '') + (f.ai ? ' &middot; AI estimate' : '') + '</span></span>';
@@ -1447,7 +1469,13 @@ function ringsCard(date, isToday) {
   h += '<button data-act="gotofood"><strong>' + (ft.protein ? (Math.round(ft.protein * 10) / 10) + ' g' : 'none yet') + '</strong><span>protein of ' + S.protein + '</span></button>';
   h += '<button data-act="gotobody"><strong>' + (w !== undefined ? kg(w) + ' kg' : 'not yet') + '</strong><span>weight</span></button>';
   h += '<button data-act="gotomind"><strong>' + (jr ? 'written' : 'not yet') + '</strong><span>journal</span></button>';
-  h += '</div></div>';
+  h += '</div>';
+  if (!ft.kcal && !st.done && !mm && !jr) {
+    h += '<p class="ringnudge">Nothing logged yet. Tap Eat, Move or Still when you are ready.</p>';
+  } else if (st.done >= st.total && ft.kcal && jr) {
+    h += '<p class="ringnudge">All three rings are moving. Well done.</p>';
+  }
+  h += '</div>';
   return h;
 }
 

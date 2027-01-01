@@ -153,6 +153,7 @@ function dayKey(s) { return DAYS[parseISO(s).getDay()]; }
 function pretty(s) { const d = parseISO(s); return DAYNAME[dayKey(s)] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; }
 function shortDate(s) { const d = parseISO(s); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
 function kg(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+function kcal(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 
 /* ---------- logs ---------- */
 
@@ -271,7 +272,7 @@ function weekSummary() {
     if (st.delta !== null) l += ', ' + (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg on last week';
     lines.push(l);
   }
-  lines.push('Target ' + S.target + ' kcal, ' + S.protein + ' g protein');
+  lines.push('Target ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein');
   const ups = [];
   Object.keys(PLAN).forEach(k => PLAN[k].items.forEach(ex => {
     const now = bestWeight(ex.id, from, t);
@@ -294,6 +295,7 @@ let TIMER = null;        // {left, total}
 
 function viewDate() {
   const t = todayISO();
+  if (!VIEWDAY && t < S.start) return S.start;
   const k = VIEWDAY || dayKey(t);
   // the date for that weekday in the current week, but never a training day before the start
   const todayDow = parseISO(t).getDay();
@@ -349,7 +351,7 @@ function renderToday() {
   }
 
   h += '<h3>Every day</h3><div class="card tight"><ul class="small">' +
-    '<li>Eating window 8:00 AM to 7:00 PM. ' + S.target + ' kcal, ' + S.protein + ' g protein.</li>' +
+    '<li>Eating window 8:00 AM to 7:00 PM. ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein.</li>' +
     '<li>Walk 35 to 40 minutes, aiming for 10,000 steps, separate from the session.</li>' +
     '<li>No max lifts and no breath-holding. Leave 1 or 2 reps in the tank and breathe out on every rep.</li>' +
     '</ul></div>';
@@ -431,7 +433,7 @@ function renderBody() {
   h += '</div>';
 
   h += '<div class="card">';
-  h += '<div class="spread"><h2 style="margin:0">Your plate</h2><span class="chip soft">' + S.target + ' kcal</span></div>';
+  h += '<div class="spread"><h2 style="margin:0">Your plate</h2><span class="chip soft">' + kcal(S.target) + ' kcal</span></div>';
   h += '<p class="small" style="margin:8px 0 0">' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre. Never below 1,700 kcal. Eating window 8:00 AM to 7:00 PM.</p>';
   h += '<div class="' + (adv.kind === 'hold' ? 'note' : adv.kind === 'none' || adv.kind === 'wait' ? 'note' : 'warn') + '" style="margin-top:12px">' + esc(adv.text) + '</div>';
   if (adv.target) {
@@ -487,7 +489,7 @@ function renderPlan() {
   h += '</div>';
 
   h += '<h3>Diet and fasting</h3><div class="card"><ul class="small">' +
-    '<li><b>Daily targets:</b> ' + S.target + ' kcal, ' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre.</li>' +
+    '<li><b>Daily targets:</b> ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre.</li>' +
     '<li><b>Floor:</b> never below 1,700 kcal in a day.</li>' +
     '<li><b>Eating window:</b> 8:00 AM to 7:00 PM. Training at 12:00, a cup of tea before it, a high-protein meal at about 12:45.</li>' +
     '<li><b>Zero</b> sweets, biscuits, cakes and chocolate. Cut added sugar wherever possible.</li>' +
@@ -638,7 +640,7 @@ document.addEventListener('click', e => {
     window.scrollTo(0, 0);
     return;
   }
-  if (act === 'how') { SHEET = t.dataset.ex; closeSheet(); renderSheet(); return; }
+  if (act === 'how') { closeSheet(); SHEET = t.dataset.ex; renderSheet(); return; }
   if (act === 'tick') {
     const i = Number(t.dataset.i);
     const exId = t.dataset.ex;
@@ -661,7 +663,7 @@ document.addEventListener('click', e => {
   if (act === 'set-target') {
     const to = Number(t.dataset.target);
     S.cal.push({ date: todayISO(), from: S.target, to });
-    S.target = to; save(); renderBody(); toast('Target is now ' + to + ' kcal');
+    S.target = to; save(); renderBody(); toast('Target is now ' + kcal(to) + ' kcal');
     return;
   }
   if (act === 'copy-week' || act === 'copy-session') {

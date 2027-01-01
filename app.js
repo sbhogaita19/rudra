@@ -480,6 +480,111 @@ function renderToday() {
   paintTimer();
 }
 
+/* ---------- printable report ---------- */
+function reportRows(pairs) {
+  return '<table>' + pairs.filter(p => p[1] !== null && p[1] !== undefined && p[1] !== '').map(p => '<tr><td class="k">' + p[0] + '</td><td class="v">' + p[1] + '</td></tr>').join('') + '</table>';
+}
+function reportHtml() {
+  const t = todayISO();
+  const j = journeyFacts();
+  const st = bodyStats();
+  const nf = n => Number(n).toLocaleString('en-GB');
+  let sessions = 0, sets = 0;
+  for (let i = 0; i < 7; i++) { const sd = setsDone(addDays(t, -i)); if (sd.done > 0) { sessions++; sets += sd.done; } }
+  const ups = [];
+  Object.keys(PLAN).forEach(k => PLAN[k].items.forEach(ex => {
+    const now = bestWeight(ex.id, addDays(t, -6), t);
+    const before = bestWeight(ex.id, addDays(t, -13), addDays(t, -7));
+    if (now !== null && before !== null && now > before) ups.push(ex.name + ' ' + now + ' kg');
+  }));
+  let fDays = 0, kc = 0, pr = 0, cb = 0, fa = 0, fb = 0, water = 0, masala = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(t, -i), ft = foodTotals(d), fd = foodDay(d);
+    if (ft.kcal > 0) { fDays++; kc += ft.kcal; pr += ft.protein; cb += ft.carbs; fa += ft.fat; fb += ft.fibre; }
+    water += (fd.waterMl || 0);
+    if (fd.masala) masala++;
+  }
+  const av = n => fDays ? Math.round(n / fDays) : 0;
+  let sDays = 0, sSum = 0, sHit = 0, walkDays = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(t, -i), v = daySteps(d);
+    if (v) { sDays++; sSum += v; if (v >= STEP_GOAL) sHit++; }
+    if ((S.walks || {})[d]) walkDays++;
+  }
+  const nights = (S.sleep || []).filter(r => !r.open && sleepMins(r) !== null && r.wakeDate >= addDays(t, -6));
+  const sleepAvg = nights.length ? Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length) : null;
+  const urges = urgeWeek();
+  const up = urges.filter(u => u.outcome === 'passed').length, ua = urges.filter(u => u.outcome === 'ate').length;
+  const vik = (S.vik || [])[(S.vik || []).length - 1];
+
+  let h = '<div class="report">';
+  h += '<div class="rhead"><div class="rtitle">Rudra</div><div class="rsub">How we are doing \u00b7 ' + pretty(t) + ' \u00b7 week ' + weekNo() + '</div></div>';
+
+  h += '<h3>Weight</h3>';
+  h += reportRows([
+    ['Started at', kg(j.startW) + ' kg'],
+    ['This morning', kg(j.now) + ' kg'],
+    ['Down', j.lost > 0 ? kg(j.lost) + ' kg' : 'not yet'],
+    ['To go', j.togo > 0 ? kg(j.togo) + ' kg to ' + kg(j.goalW) + ' kg' : 'at goal weight'],
+    ['7 day average', st.thisWeek !== null ? kg(st.thisWeek) + ' kg' : 'not enough weights yet'],
+    ['Change on last week', st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet']
+  ]);
+
+  h += '<h3>Training</h3>';
+  h += reportRows([
+    ['Sessions in the last 7 days', sessions + ' of 5 planned'],
+    ['Sets logged', sets ? String(sets) : 'none yet'],
+    ['Lifts that went up', ups.length ? ups.join(', ') : 'none this week']
+  ]);
+  h += '<p class="rnote">No max lifts, no holding your breath. 1 to 2 reps left in the tank.</p>';
+
+  h += '<h3>Walking</h3>';
+  h += reportRows([
+    ['Steps averaged', sDays ? nf(Math.round(sSum / sDays)) + ' a day' : 'none typed in yet'],
+    ['Days at ' + nf(STEP_GOAL) + ' or more', sDays ? sHit + ' of the last 7' : 'none yet'],
+    ['Walk ticked', walkDays + ' of the last 7 days']
+  ]);
+  h += '<p class="rnote">35 to 40 minutes and ' + nf(STEP_GOAL) + ' steps a day, separate from the session.</p>';
+
+  h += '<h3>Food</h3>';
+  h += reportRows([
+    ['Days logged', fDays + ' of 7'],
+    ['Calories averaged', fDays ? kcal(av(kc)) + ' against ' + kcal(S.target) : 'nothing logged yet'],
+    ['Protein averaged', fDays ? av(pr) + ' g against ' + S.protein + ' g' : 'nothing logged yet'],
+    ['Carbs \u00b7 fat \u00b7 fibre', fDays ? av(cb) + ' g \u00b7 ' + av(fa) + ' g \u00b7 ' + av(fb) + ' g' : 'nothing logged yet'],
+    ['Water', water ? (Math.round(water / 100) / 10).toFixed(1) + ' L over the seven days' : 'nothing logged yet'],
+    ['Masala tea', masala + (masala === 1 ? ' day' : ' days') + ' of 7, the one a day'],
+    ['One plate, no seconds', j.plateDays + ' of the last 7 days']
+  ]);
+
+  h += '<h3>Sleep and the head</h3>';
+  h += reportRows([
+    ['Sleep averaged', sleepAvg !== null ? minsWords(sleepAvg) + ' over ' + nights.length + (nights.length === 1 ? ' night' : ' nights') : 'nothing recorded yet'],
+    ['Still time', j.sits ? mins(j.sits) + ' this week' : 'none yet'],
+    ['Snack urges', urges.length ? up + ' passed, ' + ua + ' eaten' : 'none logged'],
+    ['Dosha balance', vik ? vikTitle(vik) + ' (' + pretty(vik.date) + ')' : 'not checked yet']
+  ]);
+
+  const change = [];
+  if (fDays < 5) change.push('Food went in on ' + fDays + ' of 7 days. The averages only mean something when the logging is regular, so make that the job this week.');
+  if (fDays && av(pr) < S.protein - 10) change.push('Protein averaged ' + av(pr) + ' g against ' + S.protein + ' g. Put the protein on the plate first at every meal and it closes itself.');
+  if (sDays && Math.round(sSum / sDays) < 8000) change.push('Steps averaged ' + nf(Math.round(sSum / sDays)) + '. Two fifteen minute walks, morning and after dinner, would take that past ten thousand.');
+  if (sleepAvg !== null && sleepAvg < 420) change.push('Sleep averaged ' + minsWords(sleepAvg) + '. Under seven hours pushes the hunger and the snacking, so the bedtime comes first.');
+  if (sessions < 3) change.push(sessions + ' sessions in seven days. Three is the floor that holds the muscle while the weight comes off.');
+  if (!change.length) change.push('Everything that matters is in range this week. Keep it exactly as it is.');
+  h += '<div class="rwhat"><h3>What I would change</h3><ul>' + change.slice(0, 3).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+
+  h += '<p class="rfoot">Built from what you logged in Rudra. Traditional and general guidance, not medical advice. If something hurts, stop and see your GP.</p>';
+  h += '</div>';
+  return h;
+}
+function openReport() {
+  const w = el('printwrap');
+  if (!w) return;
+  w.innerHTML = reportHtml();
+  setTimeout(() => { try { window.print(); } catch (e) { toast('Printing is not available here'); } }, 80);
+}
+
 function weekNo() {
   const t = parseISO(todayISO());
   const st = parseISO(S.start);
@@ -553,6 +658,12 @@ function renderBody() {
   } else {
     h += '<p class="small muted">No weights logged yet. Enter this morning\'s weight above and the averages start building.</p>';
   }
+  h += '</div>';
+
+  h += '<div class="card">';
+  h += '<div class="spread"><h2 style="margin:0">How we are doing</h2><span class="tiny muted">A4</span></div>';
+  h += '<p class="small muted" style="margin:8px 0 10px">One clean page: weight, training, walking, food, sleep, and what I would change. Print it or save it as a PDF.</p>';
+  h += '<button class="btn gold wide" data-act="print-report">Print my progress</button>';
   h += '</div>';
 
   h += '<div class="card">';
@@ -2424,7 +2535,9 @@ function ringsCard(date, isToday) {
   const rings = [
     { key: 'Eat', col: '#c9a05a', v: ft.kcal, tg: S.target, sub: 'of ' + kcal(S.target) + ' cal', empty: 'nothing yet' },
     rest
-      ? { key: 'Move', col: '#77bd8f', v: walk ? 1 : 0, tg: 1, sub: walk ? 'walk done' : 'walk not yet', empty: 'walk not yet' }
+      ? (daySteps(date)
+        ? { key: 'Move', col: '#77bd8f', v: daySteps(date), tg: STEP_GOAL, sub: 'of ' + STEP_GOAL.toLocaleString('en-GB') + ' steps', empty: 'no steps yet' }
+        : { key: 'Move', col: '#77bd8f', v: walk ? 1 : 0, tg: 1, sub: walk ? 'walk done' : 'walk not yet', empty: 'walk not yet' })
       : { key: 'Move', col: '#77bd8f', v: st.done, tg: st.total, sub: 'of ' + st.total + ' sets', empty: 'not started' },
     { key: 'Still', col: '#94a3c9', v: mm, tg: 10, sub: 'of 10 min', empty: 'not yet' }
   ];
@@ -3012,6 +3125,7 @@ document.addEventListener('click', e => {
     S.target = to; save(); renderBody(); toast('Target is now ' + kcal(to) + ' kcal');
     return;
   }
+  if (act === 'print-report') { openReport(); return; }
   if (act === 'copy-week' || act === 'copy-session') {
     const text = act === 'copy-week' ? weekSummary() : sessionText(t.dataset.date);
     copy(text);

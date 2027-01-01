@@ -232,9 +232,35 @@ textarea.wide:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px r
   align-items:center;justify-content:space-between;gap:12px;background:#f1eae0;color:#1a130a;border-radius:15px;
   padding:11px 14px;font-size:14px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .undo button{font-weight:700;color:#6b4a18;text-decoration:underline;text-underline-offset:3px}
+/* printable report */
+#printwrap{display:none}
+.report{font-family:Georgia,"Iowan Old Style",serif;color:#111;background:#fff;max-width:720px;margin:0 auto}
+.report .rhead{border-bottom:1.5px solid #111;padding-bottom:8px;margin-bottom:14px}
+.report .rtitle{font-size:26px;letter-spacing:.01em}
+.report .rsub{font-size:12px;color:#555;margin-top:3px;font-family:system-ui,-apple-system,sans-serif}
+.report h3{font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin:18px 0 6px;font-family:system-ui,-apple-system,sans-serif;font-weight:700;color:#111;border-bottom:1px solid #ddd;padding-bottom:4px}
+.report table{width:100%;border-collapse:collapse;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px}
+.report td{padding:4px 0;vertical-align:top;border-bottom:1px solid #eee}
+.report td.k{color:#444;width:46%}
+.report td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.report .rwhat{margin-top:18px;padding:12px 14px;border:1px solid #111;border-radius:6px}
+.report .rwhat h3{border:0;margin:0 0 6px;padding:0}
+.report .rwhat ul{margin:0;padding-left:18px;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;line-height:1.5}
+.report .rnote{font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#444;margin:6px 0 0}
+.report .rfoot{margin-top:16px;font-size:11px;color:#666;font-family:system-ui,-apple-system,sans-serif}
+@media print{
+  @page{margin:14mm}
+  html,body{background:#fff !important;color:#000 !important}
+  #app,.tabs,#toast,.sheet,.scrim{display:none !important}
+  #printwrap{display:block !important}
+  .report h3{break-after:avoid;page-break-after:avoid}
+  .report table,.report .rwhat,.report .rhead{break-inside:avoid;page-break-inside:avoid}
+  .report tr{break-inside:avoid}
+}
 </style>
 </head>
 <body>
+<div id="printwrap" aria-hidden="true"></div>
 <div id="app" class="wrap"></div>
 <nav class="tabs" id="tabs">
   <button data-tab="today" class="on">Today<span class="dot"></span></button>

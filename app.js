@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
 }
 function load() {
   try {
@@ -149,6 +149,7 @@ function load() {
     if (!out.plate || typeof out.plate !== 'object') out.plate = {};
     if (!Array.isArray(out.vik)) out.vik = [];
     if (!Array.isArray(out.urge)) out.urge = [];
+    if (!Array.isArray(out.sleep)) out.sleep = [];
     if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
     if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
     if (!(+out.carbs > 0)) out.carbs = 200;
@@ -320,6 +321,11 @@ function weekSummary() {
   let pDays = 0;
   for (let i = 0; i < 7; i++) if ((S.plate || {})[addDays(t, -i)]) pDays++;
   if (pDays) lines.push('One plate, no seconds, kept on ' + pDays + ' of the last seven days');
+  const nights = (S.sleep || []).filter(r => !r.open && sleepMins(r) !== null && r.wakeDate >= addDays(t, -6));
+  if (nights.length) {
+    const avg = Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length);
+    lines.push('Sleep: ' + minsWords(avg) + ' a night on average, ' + nights.length + (nights.length === 1 ? ' night' : ' nights') + ' recorded');
+  }
   const urges = urgeWeek();
   const up = urges.filter(u => u.outcome === 'passed').length, ua = urges.filter(u => u.outcome === 'ate').length;
   if (urges.length) lines.push('Snacking: ' + up + (up === 1 ? ' urge' : ' urges') + ' passed, ' + ua + ' eaten, in the last seven days');
@@ -423,6 +429,8 @@ function renderToday() {
   }
 
   h += snackCardHtml();
+
+  h += sleepCardHtml();
 
   h += ringsCard(t, true);
 
@@ -1261,6 +1269,62 @@ function snackCardHtml() {
     h += '</div>';
   }
   h += '<div style="margin-top:10px"><button class="linkish tiny" data-act="snack-cancel">Never mind</button></div>';
+  h += '</div>';
+  return h;
+}
+
+/* sleep: one tap at bedtime, one on waking, and both times can be corrected afterwards */
+function nowHM() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function hmMin(t) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ''));
+  if (!m) return null;
+  return (+m[1]) * 60 + (+m[2]);
+}
+function sleepMins(rec) {
+  if (!rec || !rec.bedTime || !rec.wakeTime) return null;
+  const b = hmMin(rec.bedTime), w = hmMin(rec.wakeTime);
+  if (b === null || w === null) return null;
+  let d = w - b;
+  if (d < 0) d += 24 * 60;
+  return d > 0 && d < 24 * 60 ? d : null;
+}
+function minsWords(m) {
+  if (m === null) return '';
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (!h) return mm + ' min';
+  return h + ' h' + (mm ? ' ' + mm + ' m' : '');
+}
+function sleepOpen() { return (S.sleep || []).find(r => r.open) || null; }
+function sleepLast() { return (S.sleep || []).find(r => !r.open) || null; }
+
+function sleepCardHtml() {
+  const open = sleepOpen(), last = sleepLast();
+  let h = '<div class="card">';
+  h += '<div class="small" style="font-weight:600">Sleep</div>';
+  if (open) {
+    h += '<p class="small" style="margin:6px 0 0">You went to sleep at ' + esc(open.bedTime) + '. Tap awake when you get up, and correct the time if the phone went down first.</p>';
+    h += '<div class="kv" style="margin-top:10px"><label class="tiny muted" for="sbed">Bed</label>';
+    h += '<input id="sbed" type="time" value="' + esc(open.bedTime) + '" data-sleep="' + esc(open.id) + '" data-f="bed"></div>';
+    h += '<button class="btn gold wide" data-act="sleep-wake" style="margin-top:12px">I\u2019m awake</button>';
+    h += '</div>';
+    return h;
+  }
+  if (last && last.wakeTime) {
+    const m = sleepMins(last);
+    h += '<p class="small" style="margin:6px 0 0">Last night: <b>' + minsWords(m) + '</b>, ' + esc(last.bedTime) + ' to ' + esc(last.wakeTime) + '.</p>';
+    h += '<div class="kv" style="margin-top:10px"><label class="tiny muted" for="sbed2">Bed</label>';
+    h += '<input id="sbed2" type="time" value="' + esc(last.bedTime) + '" data-sleep="' + esc(last.id) + '" data-f="bed"></div>';
+    h += '<div class="kv" style="margin-top:6px"><label class="tiny muted" for="swake2">Awake</label>';
+    h += '<input id="swake2" type="time" value="' + esc(last.wakeTime) + '" data-sleep="' + esc(last.id) + '" data-f="wake"></div>';
+    h += '<button class="btn wide" data-act="sleep-bed" style="margin-top:12px">Going to sleep</button>';
+    h += '</div>';
+    return h;
+  }
+  h += '<p class="small" style="margin:6px 0 0">One tap at bedtime, one when you get up. The hours work themselves out, and both times can be corrected.</p>';
+  h += '<button class="btn wide" data-act="sleep-bed" style="margin-top:12px">Going to sleep</button>';
   h += '</div>';
   return h;
 }
@@ -3065,6 +3129,25 @@ document.addEventListener('click', e => {
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
     return;
   }
+  if (act === 'sleep-bed') {
+    S.sleep = S.sleep || [];
+    if (!sleepOpen()) {
+      S.sleep.unshift({ id: 's' + Date.now().toString(36), bedDate: todayISO(), bedTime: nowHM(), open: true });
+      if (S.sleep.length > 200) S.sleep.length = 200;
+      save();
+    }
+    renderToday(); toast('Goodnight');
+    return;
+  }
+  if (act === 'sleep-wake') {
+    const o = sleepOpen();
+    if (o) {
+      o.wakeDate = todayISO(); o.wakeTime = nowHM(); o.open = false;
+      save(); renderToday();
+      toast('Slept ' + minsWords(sleepMins(o)));
+    }
+    return;
+  }
   if (act === 'snack-start') { SNACK = { on: true, step: 0, kind: '' }; renderToday(); renderFood(); return; }
   if (act === 'snack-next') { SNACK.step = 1; renderToday(); renderFood(); return; }
   if (act === 'snack-kind') { SNACK.kind = t.dataset.k || 'habit'; SNACK.step = 2; renderToday(); renderFood(); return; }
@@ -3265,6 +3348,14 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('change', e => {
   const i = e.target;
+  if (i.dataset && i.dataset.sleep) {
+    const rec = (S.sleep || []).find(r => r.id === i.dataset.sleep);
+    if (rec && /^\d{1,2}:\d{2}$/.test(i.value)) {
+      if (i.dataset.f === 'bed') rec.bedTime = i.value; else rec.wakeTime = i.value;
+      save(); renderToday();
+    }
+    return;
+  }
   if (i.id === 'impfile' && i.files && i.files[0]) {
     const fr = new FileReader();
     fr.onload = () => {

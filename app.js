@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, bodyFat: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
 }
 function load() {
   try {
@@ -143,6 +143,7 @@ function load() {
     if (!out.walks || typeof out.walks !== 'object') out.walks = {};
     if (!out.steps || typeof out.steps !== 'object') out.steps = {};
     if (!out.stepsAuto || typeof out.stepsAuto !== 'object') out.stepsAuto = {};
+    if (!out.bodyFat || typeof out.bodyFat !== 'object') out.bodyFat = {};
     if (!Array.isArray(out.found)) out.found = [];
     if (!Array.isArray(out.pt)) out.pt = [];
     if (!Array.isArray(out.favs)) out.favs = [];
@@ -242,6 +243,15 @@ function avgRange(fromISO, toISO) {
   return vals.reduce((t, d) => t + S.weights[d], 0) / vals.length;
 }
 
+function fatDays() { return Object.keys(S.bodyFat || {}).filter(d => typeof S.bodyFat[d] === 'number').sort(); }
+function fatLatest() { const k = fatDays(); return k.length ? { date: k[k.length - 1], v: S.bodyFat[k[k.length - 1]] } : null; }
+function fatFirst() { const k = fatDays(); return k.length ? { date: k[0], v: S.bodyFat[k[0]] } : null; }
+function fatWeekAvg() {
+  const t = todayISO(), from = addDays(t, -6);
+  const ks = fatDays().filter(d => d >= from && d <= t);
+  return ks.length ? ks.reduce((n, d) => n + S.bodyFat[d], 0) / ks.length : null;
+}
+
 function bodyStats() {
   const t = todayISO();
   const thisWeek = avgRange(addDays(t, -6), t);
@@ -327,6 +337,13 @@ function weekSummary() {
   if (nights.length) {
     const avg = Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length);
     lines.push('Sleep: ' + minsWords(avg) + ' a night on average, ' + nights.length + (nights.length === 1 ? ' night' : ' nights') + ' recorded');
+  }
+  const fLw = fatLatest();
+  if (fLw) {
+    let fl = 'Body fat ' + fLw.v + '%';
+    const fFw = fatFirst();
+    if (fFw && fFw.date !== fLw.date) { const d = Math.round((fLw.v - fFw.v) * 10) / 10; fl += d === 0 ? ', no change' : (d < 0 ? ', down ' : ', up ') + Math.abs(d) + '%'; }
+    lines.push(fl);
   }
   let isabDays = 0, isabTicks = 0;
   for (let i = 0; i < 7; i++) {
@@ -692,7 +709,9 @@ function reportHtml() {
     ['Down', j.lost > 0 ? kg(j.lost) + ' kg' : 'not yet'],
     ['To go', j.togo > 0 ? kg(j.togo) + ' kg to ' + kg(j.goalW) + ' kg' : 'at goal weight'],
     ['7 day average', st.thisWeek !== null ? kg(st.thisWeek) + ' kg' : 'not enough weights yet'],
-    ['Change on last week', st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet']
+    ['Change on last week', st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet'],
+    ['Body fat', fatLatest() ? fatLatest().v + '% on ' + pretty(fatLatest().date) : 'not logged yet'],
+    ['Body fat change', (fatLatest() && fatFirst() && fatLatest().date !== fatFirst().date) ? (function () { const d = Math.round((fatLatest().v - fatFirst().v) * 10) / 10; return d === 0 ? 'no change' : (d < 0 ? 'down ' : 'up ') + Math.abs(d) + '% since ' + pretty(fatFirst().date); })() : null]
   ]);
 
   h += '<h3>Training</h3>';
@@ -801,13 +820,16 @@ function renderBody() {
   const t = todayISO();
   const st = bodyStats();
   const adv = calorieAdvice(st);
-  let h = '<div class="brand">Body<small>Weight, plate, progress</small></div>';
+  let h = '<div class="brand">Body<small>Weight, body fat, plate</small></div>';
   h += '<div class="rule"></div>';
 
   h += '<div class="card">';
   h += '<h2>This morning</h2>';
+  const fl = fatLatest();
   h += '<div class="row"><input class="wide num" id="weigh" inputmode="decimal" placeholder="' + (st.thisWeek ? kg(st.thisWeek) : '75.0') + '" value="' + (S.weights[t] !== undefined ? S.weights[t] : '') + '">';
   h += '<button class="btn gold" data-act="save-weight">Save</button></div>';
+  h += '<div class="row" style="margin-top:8px"><input class="wide num" id="fatp" inputmode="decimal" placeholder="' + (fl ? 'Body fat ' + fl.v + '%' : 'Body fat %') + '" value="' + (S.bodyFat[t] !== undefined ? S.bodyFat[t] : '') + '">';
+  h += '<span class="tiny muted" style="min-width:62px;text-align:right">' + (fl ? 'last ' + fl.v + '%' : '%') + '</span></div>';
   h += '<p class="tiny muted" style="margin:10px 0 0">First thing, after the loo, before food or drink. Same scales, same spot. Only the weekly average counts.</p>';
   h += '</div>';
 
@@ -820,6 +842,15 @@ function renderBody() {
     const pct = Math.max(0, Math.min(100, (77.25 - st.thisWeek) / (77.25 - 65) * 100));
     h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
     h += '<div class="tiny muted">77.25 kg at the start, 65 kg the goal. ' + (st.thisWeek > 65 ? kg(st.thisWeek - 65) + ' kg to go.' : 'Goal weight reached.') + '</div>';
+    const fL = fatLatest(), fF = fatFirst(), fA = fatWeekAvg();
+    if (fL) {
+      h += '<div class="kv" style="margin-top:10px"><span>Body fat</span><b class="num">' + fL.v + '%</b></div>';
+      if (fA !== null) h += '<div class="kv"><span>Body fat average</span><b class="num">' + (Math.round(fA * 10) / 10) + '%</b></div>';
+      if (fF && fF.date !== fL.date) {
+        const fd = Math.round((fL.v - fF.v) * 10) / 10;
+        h += '<div class="kv"><span>Body fat since ' + shortDate(fF.date) + '</span><b class="num">' + (fd === 0 ? 'no change' : (fd < 0 ? 'down ' : 'up ') + Math.abs(fd) + '%') + '</b></div>';
+      }
+    }
   } else {
     h += '<p class="small muted">No weights logged yet. Enter this morning\'s weight above and the averages start building.</p>';
   }
@@ -854,7 +885,7 @@ function renderBody() {
   if (days.length) {
     h += '<h3>Last two weeks</h3><div class="card tight">';
     days.forEach(d => {
-      h += '<div class="kv"><span>' + pretty(d) + '</span><b class="num">' + kg(S.weights[d]) + ' kg</b></div>';
+      h += '<div class="kv"><span>' + pretty(d) + '</span><b class="num">' + kg(S.weights[d]) + ' kg' + (typeof S.bodyFat[d] === 'number' ? ' <span class="tiny muted">' + S.bodyFat[d] + '%</span>' : '') + '</b></div>';
     });
     h += '</div>';
   }
@@ -3285,10 +3316,23 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'save-weight') {
+    const t2 = todayISO();
     const v = parseFloat((el('weigh') || {}).value);
-    if (!v || v < 30 || v > 300) { toast('Enter a weight in kg'); return; }
-    S.weights[todayISO()] = Math.round(v * 10) / 10;
-    save(); renderBody(); toast('Saved ' + kg(v) + ' kg');
+    const fRaw = String(((el('fatp') || {}).value) || '').replace(',', '.');
+    const fv = parseFloat(fRaw);
+    let saved = [];
+    if (v) {
+      if (v < 30 || v > 300) { toast('Enter a weight in kg'); return; }
+      S.weights[t2] = Math.round(v * 10) / 10;
+      saved.push(kg(v) + ' kg');
+    }
+    if (fRaw !== '' && isFinite(fv)) {
+      if (fv < 3 || fv > 70) { toast('Body fat as a percent, 3 to 70'); return; }
+      S.bodyFat[t2] = Math.round(fv * 10) / 10;
+      saved.push(S.bodyFat[t2] + '% body fat');
+    }
+    if (!saved.length) { toast('Enter a weight or a body fat'); return; }
+    save(); renderBody(); toast('Saved ' + saved.join(' and '));
     return;
   }
   if (act === 'set-target') {

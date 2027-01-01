@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null };
 }
 function load() {
   try {
@@ -148,6 +148,7 @@ function load() {
     if (!out.mv || typeof out.mv !== 'object') out.mv = {};
     if (!out.plate || typeof out.plate !== 'object') out.plate = {};
     if (!Array.isArray(out.vik)) out.vik = [];
+    if (!Array.isArray(out.urge)) out.urge = [];
     if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
     if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
     if (!(+out.carbs > 0)) out.carbs = 200;
@@ -319,6 +320,9 @@ function weekSummary() {
   let pDays = 0;
   for (let i = 0; i < 7; i++) if ((S.plate || {})[addDays(t, -i)]) pDays++;
   if (pDays) lines.push('One plate, no seconds, kept on ' + pDays + ' of the last seven days');
+  const urges = urgeWeek();
+  const up = urges.filter(u => u.outcome === 'passed').length, ua = urges.filter(u => u.outcome === 'ate').length;
+  if (urges.length) lines.push('Snacking: ' + up + (up === 1 ? ' urge' : ' urges') + ' passed, ' + ua + ' eaten, in the last seven days');
   return lines.join('\n');
 }
 
@@ -417,6 +421,8 @@ function renderToday() {
     h += '<button class="btn sm' + (taken ? ' quiet' : '') + '" data-act="mv-tick">' + (taken ? 'Taken \u2713' : 'Take it') + '</button>';
     h += '</div>';
   }
+
+  h += snackCardHtml();
 
   h += ringsCard(t, true);
 
@@ -610,6 +616,7 @@ function renderPlan() {
     '<li><b>Protein at every meal,</b> 30 to 40 g a time. Build every plate around it first.</li>' +
     '<li><b>Pitta-Vata:</b> warm, cooked, moist and mildly spiced. Half the plate cooked vegetables, a quarter dal, paneer, curd or soya, a quarter rice, roti or millet.</li>' +
     '<li><b>One plate, no seconds.</b> Fill it once, eat it sitting, then stop. Fruit or water if you are hungry twenty minutes later.</li>' +
+    '<li><b>No snacks.</b> Three meals inside the window. When an urge comes, use the pause on Today: one breath, water, ten minutes.</li>' +
     '</ul></div>';
 
   h += '<h3>The week</h3>';
@@ -1185,6 +1192,71 @@ function vikCardHtml() {
   return h;
 }
 
+/* the snack pause: not a rule, a look. One breath, hunger or habit, water, ten minutes. */
+let SNACK = { on: false, step: 0, kind: '' };
+const SNACK_WAIT = 10 * 60 * 1000;
+
+function urgeWeek() {
+  const t = todayISO();
+  const since = Date.now() - 7 * 24 * 3600 * 1000;
+  return (S.urge || []).filter(u => u.date >= addDays(t, -6) && u.ts >= since);
+}
+function snackWaiting() {
+  const w = S.snackWait;
+  if (!w || !w.ts) return null;
+  const left = SNACK_WAIT - (Date.now() - w.ts);
+  if (left < -30 * 60 * 1000) return null;
+  return { left: left };
+}
+function snackCardHtml() {
+  const passed = urgeWeek().filter(u => u.outcome === 'passed').length;
+  const w = snackWaiting();
+  let h = '<div class="card">';
+  if (!SNACK.on && !w) {
+    h += '<div class="small" style="font-weight:600">I want to snack</div>';
+    h += '<p class="small" style="margin:6px 0 0">Not a rule, a pause. One breath, then look at it once before you decide.</p>';
+    h += '<button class="btn wide" data-act="snack-start" style="margin-top:12px">I want to snack</button>';
+    if (passed) h += '<p class="tiny muted" style="margin:10px 0 0">' + passed + (passed === 1 ? ' urge has' : ' urges have') + ' passed this week.</p>';
+    h += '</div>';
+    return h;
+  }
+  if (w && !SNACK.on) {
+    const m = Math.ceil(w.left / 60000);
+    h += '<div class="small" style="font-weight:600">' + (w.left > 0 ? 'Waiting' : 'Ten minutes are up') + '</div>';
+    h += '<p class="small" style="margin:6px 0 0">' + (w.left > 0 ? m + ' more minute' + (m === 1 ? '' : 's') + '. Sit with it. It usually goes.' : 'Still want it? Then decide, not drift.') + '</p>';
+    h += '<div class="grid2" style="margin-top:12px">';
+    h += '<button class="btn quiet" data-act="snack-ate">I am eating something</button>';
+    h += '<button class="btn gold" data-act="snack-passed">It passed</button>';
+    h += '</div></div>';
+    return h;
+  }
+  h += '<div class="between"><span class="small" style="font-weight:600">Before you eat</span><span class="tiny muted">' + (SNACK.step + 1) + ' of 3</span></div>';
+  if (SNACK.step === 0) {
+    h += '<p class="small" style="margin:8px 0 0">One slow breath. In through the nose, out slowly, longer than the in.</p>';
+    h += '<button class="btn wide" data-act="snack-next" style="margin-top:12px">I have breathed</button>';
+  } else if (SNACK.step === 1) {
+    h += '<p class="small" style="margin:8px 0 0">Is this hunger, or something else?</p>';
+    h += '<button class="btn wide" data-act="snack-kind" data-k="hunger" style="margin-top:12px">Proper hunger</button>';
+    h += '<button class="btn wide" data-act="snack-kind" data-k="habit" style="margin-top:8px">Habit, or a feeling</button>';
+  } else if (SNACK.kind === 'habit') {
+    h += '<p class="small" style="margin:8px 0 0">Then it is not food. Water or hibiscus tea, then ten minutes.</p>';
+    h += '<div class="grid2" style="margin-top:12px">';
+    h += '<button class="btn quiet" data-act="snack-water">Water, 250 ml</button>';
+    h += '<button class="btn quiet" data-act="snack-tea">Hibiscus tea</button>';
+    h += '</div>';
+    h += '<button class="btn wide" data-act="snack-wait" style="margin-top:10px">Start ten minutes</button>';
+  } else {
+    h += '<p class="small" style="margin:8px 0 0">Then eat, sitting down, one plate. Water first, then food, and stop at the plate.</p>';
+    h += '<div class="grid2" style="margin-top:12px">';
+    h += '<button class="btn quiet" data-act="snack-water">Water, 250 ml</button>';
+    h += '<button class="btn gold" data-act="snack-ate">Log what I eat</button>';
+    h += '</div>';
+  }
+  h += '<div style="margin-top:10px"><button class="linkish tiny" data-act="snack-cancel">Never mind</button></div>';
+  h += '</div>';
+  return h;
+}
+
 function renderFood() {
   const date = foodDate(), t = todayISO();
   const tot = foodTotals(date);
@@ -1257,6 +1329,8 @@ function renderFood() {
     h += '<button class="btn sm' + (kept ? ' quiet' : '') + '" data-act="plate-tick">' + (kept ? 'Kept it \u2713' : 'Kept one plate') + '</button></div>';
     h += '</div>';
   }
+
+  h += snackCardHtml();
 
   h += vikCardHtml();
 
@@ -2965,6 +3039,29 @@ document.addEventListener('click', e => {
     const k = todayISO();
     if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
+    return;
+  }
+  if (act === 'snack-start') { SNACK = { on: true, step: 0, kind: '' }; renderToday(); renderFood(); return; }
+  if (act === 'snack-next') { SNACK.step = 1; renderToday(); renderFood(); return; }
+  if (act === 'snack-kind') { SNACK.kind = t.dataset.k || 'habit'; SNACK.step = 2; renderToday(); renderFood(); return; }
+  if (act === 'snack-cancel') { SNACK = { on: false, step: 0, kind: '' }; renderToday(); renderFood(); return; }
+  if (act === 'snack-water') {
+    const d = foodDay(todayISO());
+    d.waterMl = Math.min(6000, (d.waterMl || 0) + 250);
+    save(); renderToday(); renderFood(); toast('250 ml of water');
+    return;
+  }
+  if (act === 'snack-tea') { toast('Hibiscus tea it is'); return; }
+  if (act === 'snack-wait') { S.snackWait = { ts: Date.now() }; SNACK = { on: false, step: 0, kind: '' }; save(); renderToday(); renderFood(); toast('Ten minutes'); return; }
+  if (act === 'snack-passed' || act === 'snack-ate') {
+    S.urge = S.urge || [];
+    S.urge.unshift({ date: todayISO(), ts: Date.now(), outcome: act === 'snack-passed' ? 'passed' : 'ate' });
+    if (S.urge.length > 200) S.urge.length = 200;
+    S.snackWait = null;
+    SNACK = { on: false, step: 0, kind: '' };
+    save();
+    if (act === 'snack-ate') { renderToday(); renderFood(); openFood('snack'); return; }
+    renderToday(); renderFood(); toast('Urge passed');
     return;
   }
   if (act === 'vik-start') { VIK = { on: true, i: 0, ans: [] }; renderFood(); return; }

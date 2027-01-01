@@ -129,7 +129,7 @@ const PHASES = [
 /* ---------- state ---------- */
 
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [] };
+  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {} };
 }
 function load() {
   try {
@@ -143,6 +143,10 @@ function load() {
     if (!out.walks || typeof out.walks !== 'object') out.walks = {};
     if (!Array.isArray(out.found)) out.found = [];
     if (!Array.isArray(out.pt)) out.pt = [];
+    if (!Array.isArray(out.favs)) out.favs = [];
+    if (!Array.isArray(out.dishes)) out.dishes = [];
+    if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
+    if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
     if (!(+out.carbs > 0)) out.carbs = 200;
     if (!(+out.fat > 0)) out.fat = 60;
     if (!(+out.fibre > 0)) out.fibre = 30;
@@ -203,7 +207,9 @@ function weightOf(sets) {
 
 /* what to lift today: last weight, plus the increment when every set hit the top */
 function target(ex) {
+  const set = S.ptWt && typeof S.ptWt[ex.id] === 'number' ? S.ptWt[ex.id] : null;
   const last = lastEntry(ex.id, todayISO());
+  if (set) return { w: set, ready: false, last: last, from: 'your PT' };
   const start = typeof S.starts[ex.id] === 'number' ? S.starts[ex.id] : null;
   if (!last) return { w: start, ready: false, last: null, from: start ? 'your starting weight' : null };
   const w = weightOf(last.sets);
@@ -436,6 +442,8 @@ function renderExercise(ex, date, i) {
   }
 
   if (last) h += '<div class="tiny muted" style="margin-top:6px">Last time, ' + shortDate(last.date) + ': ' + esc(last.text) + '</div>';
+  const sw = S.ptSwap && S.ptSwap[ex.id];
+  if (sw) h += '<div class="note" style="margin-top:10px">Your PT says: instead of this, ' + esc(sw.to) + '.' + (sw.why ? ' ' + esc(sw.why) : '') + ' <button class="linkish tiny" data-act="pt-undo-change" data-id="' + ex.id + '" data-kind="swap">Undo</button></div>';
 
   h += '<div class="sets">';
   for (let s = 0; s < ex.sets; s++) {
@@ -830,6 +838,8 @@ function foodSuggestions(q) {
     seen[key] = 1;
     out.push(Object.assign({}, c, { score: foodScore(c.name, query) }));
   };
+  (S.favs || []).forEach(push);
+  (S.dishes || []).forEach(push);
   recentFoods().forEach(push);
   (S.found || []).forEach(push);
   STAPLES.forEach(push);
@@ -1176,6 +1186,17 @@ function renderFoodSheet() {
     h += '<button class="btn" data-act="food-photo">Photo</button>';
     h += '<button class="btn" data-act="food-manual">Type it</button>';
     h += '</div>';
+    h += '<div class="grid2" style="margin-top:8px">';
+    h += '<button class="btn" data-act="food-dish">Make a dish</button>';
+    h += '<button class="btn" data-act="food-online">' + (FOOD.onlineBusy ? 'Searching...' : 'Search online') + '</button>';
+    h += '</div>';
+    if (FOOD.onlineMsg) h += '<div class="' + (FOOD.onlineBusy ? 'note' : 'warn') + '" style="margin-top:10px">' + esc(FOOD.onlineMsg) + '</div>';
+    if (FOOD.onlineList && FOOD.onlineList.length) {
+      h += '<p class="tiny muted" style="margin:12px 0 0">Found online. Tap one to check the amount.</p>';
+      FOOD.onlineList.forEach((c, i) => {
+        h += '<button class="frow" data-act="online-pick" data-i="' + i + '"><span class="t"><span>' + esc(c.name) + '</span><span class="s">' + esc(c.src || 'Open Food Facts') + ' &middot; ' + c.k + ' kcal and ' + r0(c.p) + ' g protein per 100 g</span></span><span class="k num">+</span></button>';
+      });
+    }
     h += '<div id="fsug" style="margin-top:6px">' + sugHtml() + '</div>';
   } else if (FOOD.step === 'scan') {
     h += '<h1 style="margin-bottom:4px">Scan a barcode</h1>';
@@ -1228,6 +1249,33 @@ function renderFoodSheet() {
       h += '<div class="kv" style="margin-top:8px"><span>This adds</span><b class="num">' + kcal(Math.round(tot.kcal)) + ' kcal &middot; ' + (Math.round(tot.protein * 10) / 10) + ' g protein</b></div>';
       h += '<button class="btn gold wide" data-act="photo-add" style="margin-top:12px">Add to ' + slotName + '</button>';
     }
+    h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
+  } else if (FOOD.step === 'dish') {
+    const dsh = FOOD.dish || (FOOD.dish = { name: '', q: '', rows: [] });
+    const tot = dishTotals(dsh), per = dishPer100(dsh);
+    h += '<h1 style="margin-bottom:4px">Make a dish</h1>';
+    h += '<p class="tiny muted" style="margin:0 0 12px">Put the ingredients in once. Then it is one food you can add in a tap, with its own numbers.</p>';
+    h += '<input class="wide" id="d-name" data-dn="1" placeholder="Name it, e.g. Chana masala with rice" value="' + esc(dsh.name) + '">';
+    h += '<input class="wide" id="d-q" data-dq="1" placeholder="Add an ingredient" value="' + esc(dsh.q) + '" style="margin-top:8px">';
+    if (dsh.q) {
+      const sug = STAPLES.filter(s => foodMatch(s.name, dsh.q)).slice(0, 5);
+      if (!sug.length) h += '<p class="tiny muted" style="margin:8px 0 0">Nothing by that name in the staples. Type the food in yourself instead.</p>';
+      sug.forEach(s => {
+        h += '<button class="frow" data-act="dish-add" data-name="' + esc(s.name) + '"><span class="t"><span>' + esc(s.name) + '</span><span class="s">a ' + esc(s.label) + ' is ' + s.serve + ' g &middot; ' + s.k + ' kcal per 100 g</span></span><span class="k num">+</span></button>';
+      });
+    }
+    if (dsh.rows.length) {
+      h += '<p class="tiny muted" style="margin:16px 0 4px">In this dish</p>';
+      dsh.rows.forEach((r, i) => {
+        h += '<div class="pitem"><div class="pbody"><div class="pname">' + esc(r.name) + '</div>';
+        h += '<div class="psub num">' + r0(r.g) + ' g &middot; ' + kcal(Math.round(r.k * r.g / 100)) + ' kcal</div></div>';
+        h += '<div class="pstep"><button data-act="dish-g" data-i="' + i + '" data-d="-10" aria-label="Less">&minus;</button><button data-act="dish-g" data-i="' + i + '" data-d="10" aria-label="More">+</button>';
+        h += '<button data-act="dish-del" data-i="' + i + '" aria-label="Take out" style="margin-left:6px">&times;</button></div></div>';
+      });
+      h += '<div class="kv" style="margin-top:10px"><span>Whole dish</span><b class="num">' + kcal(Math.round(tot.kcal)) + ' kcal &middot; ' + r0(tot.protein) + ' g protein</b></div>';
+      h += '<div class="kv"><span>Per 100 g</span><b class="num">' + Math.round(per.k) + ' kcal &middot; ' + r1(per.p) + ' g protein &middot; ' + r1(per.c) + ' g carbs &middot; ' + r1(per.f) + ' g fat</b></div>';
+    }
+    h += '<button class="btn gold wide" data-act="dish-save" style="margin-top:14px">Save the dish</button>';
     h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
   } else if (FOOD.step === 'say' && FOOD.say) {
     h += '<h1 style="margin-bottom:4px">' + slotName + '</h1>';
@@ -1290,7 +1338,11 @@ function renderFoodSheet() {
       h += '<div class="note" id="fprev" style="margin-top:12px">' + esc(amountLabel(c, Number(FOOD.grams) || 0)) + ' &middot; ' + kcal(mac.kcal) + ' kcal &middot; ' + r0(mac.protein) + ' g protein &middot; ' + r0(mac.carbs) + ' g carbs &middot; ' + r0(mac.fat) + ' g fat' + (mac.fibre ? ' &middot; ' + r0(mac.fibre) + ' g fibre' : '') + '</div>';
     }
 
-    h += '<button class="btn gold wide" data-act="food-save" style="margin-top:14px">' + (FOOD.id ? 'Save' : 'Add to ' + slotName) + '</button>';
+    if (!c.fixed) {
+      const fav = (S.favs || []).some(x => String(x.name).toLowerCase() === String(c.name || '').toLowerCase());
+      h += '<button class="btn wide" data-act="fav-toggle" style="margin-top:14px">' + (fav ? 'Take off your favourites' : 'Save to your favourites') + '</button>';
+    }
+    h += '<button class="btn gold wide" data-act="food-save" style="margin-top:' + (c.fixed ? '14px' : '8px') + '">' + (FOOD.id ? 'Save' : 'Add to ' + slotName) + '</button>';
     if (FOOD.id) h += '<button class="btn wide" data-act="food-del" style="margin-top:8px">Take it off</button>';
     h += '<button class="btn wide" data-act="food-back" style="margin-top:8px">Back</button>';
   }
@@ -1319,6 +1371,50 @@ function renderFoodSheet() {
       };
     });
   }
+}
+
+function dishTotals(dsh) {
+  const out = { kcal: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, g: 0 };
+  ((dsh && dsh.rows) || []).forEach(r => {
+    const x = (+r.g || 0) / 100;
+    out.kcal += (+r.k || 0) * x; out.protein += (+r.p || 0) * x; out.carbs += (+r.c || 0) * x;
+    out.fat += (+r.f || 0) * x; out.fibre += (+r.b || 0) * x; out.g += (+r.g || 0);
+  });
+  return out;
+}
+function dishPer100(dsh) {
+  const t = dishTotals(dsh), g = t.g || 100;
+  return { k: t.kcal / g * 100, p: t.protein / g * 100, c: t.carbs / g * 100, f: t.fat / g * 100, b: t.fibre / g * 100 };
+}
+
+/* a food that is not in his staples or his history: looked up in Open Food Facts,
+   the same free database the barcode uses, so no second key */
+async function foodSearchOnline(q) {
+  const query = String(q || '').trim();
+  if (query.length < 3) { FOOD.onlineMsg = 'Type at least three letters of the food first.'; renderFoodSheet(); return; }
+  if (navigator.onLine === false) { FOOD.onlineMsg = 'You are offline. Your own foods and the staples still work.'; renderFoodSheet(); return; }
+  FOOD.onlineBusy = true; FOOD.onlineMsg = 'Searching for "' + query + '"...'; FOOD.onlineList = null;
+  renderFoodSheet();
+  try {
+    const url = 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=' + encodeURIComponent(query) +
+      '&search_simple=1&action=process&json=1&page_size=12&fields=product_name,brands,nutriments';
+    const r = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!r.ok) throw new Error('bad');
+    const j = await r.json();
+    const out = [];
+    (j.products || []).forEach(pr => {
+      const c = packetFrom({ product: pr });
+      if (c && !out.some(x => x.name.toLowerCase() === c.name.toLowerCase())) out.push(c);
+    });
+    FOOD.onlineBusy = false;
+    FOOD.onlineList = out.slice(0, 8);
+    FOOD.onlineMsg = out.length ? '' : 'Nothing found online for "' + query + '". Your own foods and the staples still work.';
+  } catch (e) {
+    FOOD.onlineBusy = false;
+    FOOD.onlineList = null;
+    FOOD.onlineMsg = 'The food search did not answer. Your own foods and the staples still work.';
+  }
+  renderFoodSheet();
 }
 
 function photoTotals() {
@@ -2211,8 +2307,12 @@ function ptPrompt(note) {
   return 'You are his PT and nutrition coach. He is 45, in the UK, training at home and in a gym four days a week, cutting from 77 kg to 65 kg for a trip to India in 2031. He lifts at 12:00 and eats between 8:00 AM and 7:00 PM.\n\n' +
     'Where he is:\n- Weight: ' + c.weight + '\n- The last seven days: ' + c.week + '\n- Daily goals: ' + c.goals + '\n- This year: ' + c.year + '\n- Recent sessions:\n' + c.sessions + '\n\n' +
     'What he says:\n"' + note + '"\n\n' +
-    'Answer as his PT in plain text, under 140 words. Be specific: which lift, what weight, what to eat, what to change this week, and why. ' +
-    'Do not flatter him and do not give a long list. If what he says sounds like an injury, tell him to stop and see his GP.';
+    'Answer as his PT. Be specific: which lift, what weight, what to eat, what to change this week, and why. Do not flatter him and do not give a long list. ' +
+    'He has high blood pressure, so never suggest a max-effort lift, a one-rep max, holding his breath under a bar, or eating under ' + kcal(1700) + ' kcal. If what he says sounds like an injury, tell him to stop and see his GP.' +
+    '\n\nReply with JSON only, in this shape:' +
+    '\n{"advice":"two or three sentences in plain words","changes":[{"kind":"weight","exercise":"Overhead press","value":"17.5","why":"short reason"},{"kind":"swap","exercise":"Overhead press","value":"Landmine press","why":"short reason"}]}' +
+    '\n"changes" holds at most two things he could accept with one tap, and may be empty. kind is "weight" (value is the kg for the next session) or "swap" (value is the exercise to do instead). ' +
+    'exercise must be the name of one of his own exercises, exactly as written above. No text outside the JSON.';
 }
 
 async function ptAsk() {
@@ -2221,11 +2321,12 @@ async function ptAsk() {
   const said = box ? box.value.trim() : '';
   const note = said || 'What should I change this week?';
   if (said) { S.pt = S.pt || []; S.pt.push({ id: uid(), date: todayISO(), at: Date.now(), kind: 'note', text: said }); save(); }
-  PT = { busy: true, msg: 'Thinking about it...', err: false, advice: '' };
+  PT = { busy: true, msg: 'Thinking about it...', err: false, advice: '', changes: [] };
   renderPT();
   try {
     const r = await groqAsk(ptPrompt(note));
-    PT = { busy: false, msg: '', err: false, advice: String((r && r.text) || '').trim() };
+    const got = parsePtJson((r && r.text) || '');
+    PT = { busy: false, msg: '', err: false, advice: got.advice, changes: got.changes };
     renderPT();
   } catch (e) {
     PT = {
@@ -2237,6 +2338,84 @@ async function ptAsk() {
     };
     renderPT();
   }
+}
+
+/* the PT answers with words and, separately, at most two changes he can accept */
+function parsePtJson(text) {
+  const raw = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  const tries = [raw];
+  const obj = raw.match(/\{[\s\S]*\}/);
+  if (obj) tries.push(obj[0]);
+  for (let i = 0; i < tries.length; i++) {
+    let j;
+    try { j = JSON.parse(tries[i]); } catch (e) { continue; }
+    if (!j || typeof j !== 'object') continue;
+    const advice = String(j.advice || j.answer || '').trim();
+    const changes = (Array.isArray(j.changes) ? j.changes : []).map(c => ({
+      kind: String(c.kind || '').toLowerCase() === 'swap' ? 'swap' : 'weight',
+      exercise: String(c.exercise || c.name || '').trim(),
+      value: String(c.value === undefined || c.value === null ? '' : c.value).trim(),
+      why: String(c.why || c.reason || '').trim()
+    })).filter(c => c.exercise && c.value).slice(0, 2);
+    if (advice || changes.length) return { advice: advice || 'Have a look at the changes below.', changes: changes };
+  }
+  return { advice: raw || 'The PT did not answer.', changes: [] };
+}
+
+/* which of his own exercises the PT means */
+function ptFindEx(name) {
+  const q = String(name || '').toLowerCase().trim();
+  if (!q) return null;
+  let best = null;
+  Object.keys(PLAN).forEach(d => PLAN[d].items.forEach(ex => {
+    const n = ex.name.toLowerCase();
+    if (n === q) { best = ex; return; }
+    if (!best && (n.indexOf(q) >= 0 || q.indexOf(n) >= 0)) best = ex;
+  }));
+  return best;
+}
+
+/* a change only lands when he taps it, and a wild jump is refused */
+function ptAccept(ch, i) {
+  const ex = ptFindEx(ch.exercise);
+  if (!ex) { toast('I could not match that to one of your exercises'); return; }
+  if (ch.kind === 'weight') {
+    const kgv = Number(String(ch.value).replace(',', '.'));
+    if (!(kgv > 0) || kgv > 120) { toast('That weight does not look right'); return; }
+    const last = lastEntry(ex.id, todayISO());
+    const was = last ? weightOf(last.sets) : (typeof S.starts[ex.id] === 'number' ? S.starts[ex.id] : null);
+    if (was && kgv > was * 1.15 + 2.5) { toast('That is a big jump from ' + was + ' kg. Ask the PT for a smaller step.'); return; }
+    S.ptWt = S.ptWt || {};
+    S.ptWt[ex.id] = kgv;
+    save();
+    toast(ex.name + ' set to ' + kgv + ' kg for the next session');
+  } else {
+    S.ptSwap = S.ptSwap || {};
+    S.ptSwap[ex.id] = { to: String(ch.value).slice(0, 60), why: String(ch.why || '').slice(0, 160) };
+    save();
+    toast('Instead of ' + ex.name + ': ' + String(ch.value).slice(0, 60));
+  }
+  PT.changes = (PT.changes || []).filter((x, k) => k !== i);
+  renderPT();
+}
+
+function ptActiveHtml() {
+  const out = [];
+  Object.keys(S.ptWt || {}).forEach(id => {
+    const ex = findEx(id);
+    if (ex) out.push({ id: id, text: ex.name + ' at ' + S.ptWt[id] + ' kg', kind: 'weight' });
+  });
+  Object.keys(S.ptSwap || {}).forEach(id => {
+    const ex = findEx(id);
+    if (ex) out.push({ id: id, text: 'instead of ' + ex.name + ': ' + (S.ptSwap[id].to || ''), kind: 'swap' });
+  });
+  if (!out.length) return '';
+  let h = '<h3>Changes you have accepted</h3><div class="card">';
+  out.forEach(o => {
+    h += '<div class="kv"><span class="small">' + esc(o.text) + '</span><button class="linkish tiny" data-act="pt-undo-change" data-id="' + o.id + '" data-kind="' + o.kind + '">Undo</button></div>';
+  });
+  h += '<p class="tiny muted" style="margin:10px 0 0">These show on the session itself. Undo puts the plan back as it was.</p></div>';
+  return h;
 }
 
 function renderPT() {
@@ -2251,6 +2430,7 @@ function renderPT() {
   h += '</div>';
 
   h += '<h3>Write it down</h3><div class="card">';
+  h += '<p class="tiny muted" style="margin:0 0 10px">His limits: no max lifts, no holding your breath under a bar, and never under 1,700 kcal. The PT works inside those.</p>';
   h += '<p class="small muted" style="margin:0 0 8px">How a session felt, a niggle, a question, what you want to change. Keep it as a note, or ask the PT what to do about it.</p>';
   h += '<textarea class="wide" id="ptnew" placeholder="e.g. My right shoulder pinches on overhead press, and I am hungry by 4pm."></textarea>';
   h += '<div class="grid2" style="margin-top:10px">';
@@ -2264,9 +2444,19 @@ function renderPT() {
   if (PT.advice) {
     h += '<h3>What the PT says</h3><div class="card">';
     h += '<div class="ptnote advice"><div class="d">' + pretty(todayISO()) + '</div><div class="x">' + esc(PT.advice) + '</div></div>';
-    h += '<div class="grid2" style="margin-top:12px"><button class="btn" data-act="pt-keep">Keep this</button><button class="btn quiet" data-act="pt-clear">Clear</button></div>';
+    (PT.changes || []).forEach((c, i) => {
+      const ex = ptFindEx(c.exercise);
+      h += '<div class="ptnote" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">';
+      h += '<div class="d">' + (c.kind === 'weight' ? 'Set the weight' : 'Swap the move') + '</div>';
+      h += '<div class="x">' + esc(ex ? ex.name : c.exercise) + (c.kind === 'weight' ? ' at ' + esc(c.value) + ' kg' : ' \u2192 ' + esc(c.value)) + (c.why ? '. ' + esc(c.why) : '.') + '</div>';
+      h += '<div class="grid2" style="margin-top:10px"><button class="btn gold" data-act="pt-accept" data-i="' + i + '">Accept</button><button class="btn quiet" data-act="pt-skip" data-i="' + i + '">No thanks</button></div>';
+      h += '</div>';
+    });
+    h += '<div class="grid2" style="margin-top:12px"><button class="btn" data-act="pt-keep">Keep the words</button><button class="btn quiet" data-act="pt-clear">Clear</button></div>';
     h += '</div>';
   }
+
+  h += ptActiveHtml();
 
   const notes = (S.pt || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
   h += '<h3>Everything so far</h3><div class="card">';
@@ -2423,6 +2613,15 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'pt-ask') { ptAsk(); return; }
+  if (act === 'pt-accept') { const c = (PT.changes || [])[Number(t.dataset.i)]; if (c) ptAccept(c, Number(t.dataset.i)); return; }
+  if (act === 'pt-skip') { PT.changes = (PT.changes || []).filter((x, k) => k !== Number(t.dataset.i)); renderPT(); return; }
+  if (act === 'pt-undo-change') {
+    const id = t.dataset.id;
+    if (t.dataset.kind === 'swap') { if (S.ptSwap) delete S.ptSwap[id]; }
+    else { if (S.ptWt) delete S.ptWt[id]; }
+    save(); renderPT(); toast('Back as it was');
+    return;
+  }
   if (act === 'pt-keep') {
     if (!PT.advice) return;
     S.pt = S.pt || [];
@@ -2517,6 +2716,80 @@ document.addEventListener('click', e => {
   if (act === 'food-del') { delFood(); return; }
   if (act === 'food-repeat') { repeatMeal(t.dataset.slot); return; }
   if (act === 'food-day') { FOODDATE = t.dataset.date || null; renderFood(); window.scrollTo(0, 0); return; }
+  if (act === 'food-online') { foodSearchOnline(FOOD ? FOOD.q : ''); return; }
+  if (act === 'online-pick') {
+    if (!FOOD || !FOOD.onlineList) return;
+    const c = FOOD.onlineList[Number(t.dataset.i)];
+    if (!c) return;
+    S.found = (S.found || []).filter(f => String(f.name).toLowerCase() !== String(c.name).toLowerCase());
+    S.found.unshift(c);
+    if (S.found.length > 60) S.found.length = 60;
+    save();
+    FOOD.cand = c; FOOD.step = 'amount'; FOOD.grams = c.serve || 100;
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'fav-toggle') {
+    if (!FOOD || !FOOD.cand) return;
+    const c = FOOD.cand, key = String(c.name).toLowerCase();
+    S.favs = (S.favs || []).filter(x => String(x.name).toLowerCase() !== key);
+    const had = (S.favs || []).length !== ((S.favs || []).filter(x => String(x.name).toLowerCase() !== key).length);
+    if (!had) {
+      S.favs.unshift({ name: c.name, k: c.k, p: c.p, f: c.f, c: c.c, b: c.b, serve: c.serve, label: c.label, mine: true });
+      toast('In your favourites');
+    } else toast('Taken off your favourites');
+    save(); renderFoodSheet();
+    return;
+  }
+  if (act === 'food-dish') {
+    FOOD.step = 'dish';
+    FOOD.dish = { name: '', q: '', rows: [] };
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'dish-add') {
+    if (!FOOD || !FOOD.dish) return;
+    const nm = t.dataset.name;
+    const s = STAPLES.find(x => x.name === nm);
+    if (!s) return;
+    const had = FOOD.dish.rows.find(r => r.name === s.name);
+    if (had) had.g = (+had.g || 0) + (s.serve || 100);
+    else FOOD.dish.rows.push({ name: s.name, k: s.k, p: s.p, f: s.f, c: s.c, b: s.b, g: s.serve || 100 });
+    FOOD.dish.q = '';
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'dish-g') {
+    if (!FOOD || !FOOD.dish) return;
+    const r = FOOD.dish.rows[Number(t.dataset.i)];
+    if (!r) return;
+    r.g = Math.max(5, Math.round((+r.g || 0) + Number(t.dataset.d)));
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'dish-del') {
+    if (!FOOD || !FOOD.dish) return;
+    FOOD.dish.rows.splice(Number(t.dataset.i), 1);
+    renderFoodSheet();
+    return;
+  }
+  if (act === 'dish-save') {
+    if (!FOOD || !FOOD.dish) return;
+    const dsh = FOOD.dish;
+    const name = String(dsh.name || '').trim();
+    if (!name) { toast('Give the dish a name'); return; }
+    if (!dsh.rows.length) { toast('Add at least one ingredient'); return; }
+    const per = dishPer100(dsh), tot = dishTotals(dsh);
+    const dish = { name: name, k: Math.round(per.k), p: r1(per.p), f: r1(per.f), c: r1(per.c), b: r1(per.b), serve: Math.round(tot.g), label: 'portion', mine: true, dish: true,
+      parts: dsh.rows.map(r => ({ name: r.name, g: Math.round(r.g) })) };
+    S.dishes = (S.dishes || []).filter(d => String(d.name).toLowerCase() !== name.toLowerCase());
+    S.dishes.unshift(dish);
+    save();
+    FOOD.step = 'list'; FOOD.dish = null; FOOD.q = '';
+    renderFoodSheet();
+    toast('Dish saved');
+    return;
+  }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -2535,6 +2808,17 @@ document.addEventListener('input', e => {
     if (FOOD) FOOD.q = i.value;
     const box = el('fsug');
     if (box && FOOD && FOOD.step === 'list') box.innerHTML = sugHtml();
+    return;
+  }
+  if (i.dataset && i.dataset.dq !== undefined) {
+    if (FOOD && FOOD.dish) FOOD.dish.q = i.value;
+    renderFoodSheet();
+    const b = el('d-q');
+    if (b) { try { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } catch (e) {} }
+    return;
+  }
+  if (i.dataset && i.dataset.dn !== undefined) {
+    if (FOOD && FOOD.dish) FOOD.dish.name = i.value;
     return;
   }
   if (i.dataset && i.dataset.fg !== undefined) {

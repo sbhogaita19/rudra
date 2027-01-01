@@ -328,6 +328,13 @@ function weekSummary() {
     const avg = Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length);
     lines.push('Sleep: ' + minsWords(avg) + ' a night on average, ' + nights.length + (nights.length === 1 ? ' night' : ' nights') + ' recorded');
   }
+  let isabDays = 0, isabTicks = 0;
+  for (let i = 0; i < 7; i++) {
+    const di = (S.food || {})[addDays(t, -i)] || {};
+    const n = (di.isab && di.isab.lunch ? 1 : 0) + (di.isab && di.isab.dinner ? 1 : 0);
+    if (n) { isabDays++; isabTicks += n; }
+  }
+  if (isabTicks) lines.push('Isabgol: ' + isabTicks + ' of 14, on ' + isabDays + (isabDays === 1 ? ' day' : ' days'));
   let stepDays = 0, stepSum = 0, stepHit = 0;
   for (let i = 0; i < 7; i++) { const sv = daySteps(addDays(t, -i)); if (sv) { stepDays++; stepSum += sv; if (sv >= STEP_GOAL) stepHit++; } }
   if (stepDays) lines.push('Steps: ' + Math.round(stepSum / stepDays).toLocaleString('en-GB') + ' a day on average, ' + STEP_GOAL.toLocaleString('en-GB') + ' or more on ' + stepHit + ' of the last seven days');
@@ -1675,6 +1682,13 @@ function renderFood() {
   h += '<button class="btn sm' + (hib ? ' quiet' : '') + '" data-act="tea-hibiscus">Hibiscus' + (hib ? ' ' + hib : '') + '</button>';
   h += '</span></div>';
   h += '<p class="tiny muted" style="margin:8px 0 0">One masala tea a day, your morning cup. Hibiscus as much as you like.</p>';
+  const isab = fd.isab || {};
+  h += '<div class="kv" style="margin-top:12px"><span class="small">Isabgol</span>';
+  h += '<span class="row" style="gap:8px">';
+  h += '<button class="btn sm' + (isab.lunch ? ' quiet' : '') + '" data-act="isab" data-f="lunch">' + (isab.lunch ? 'Lunch \u2713' : 'After lunch') + '</button>';
+  h += '<button class="btn sm' + (isab.dinner ? ' quiet' : '') + '" data-act="isab" data-f="dinner">' + (isab.dinner ? 'Dinner \u2713' : 'After dinner') + '</button>';
+  h += '</span></div>';
+  h += '<p class="tiny muted" style="margin:8px 0 0">About a teaspoon in a full glass of water, after lunch and after dinner. Keep it 30 minutes or more from your BP tablet.</p>';
   h += '</div>';
 
   if (fd.silent) {
@@ -3455,6 +3469,16 @@ document.addEventListener('click', e => {
     const k = todayISO();
     if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
+    return;
+  }
+  if (act === 'isab') {
+    const d = foodDay(foodDate());
+    if (!d.isab) d.isab = {};
+    const f = t.dataset.f === 'dinner' ? 'dinner' : 'lunch';
+    if (d.isab[f]) delete d.isab[f]; else d.isab[f] = true;
+    save(); renderFood();
+    const n = (d.isab.lunch ? 1 : 0) + (d.isab.dinner ? 1 : 0);
+    toast(n === 2 ? 'Both, done for the day' : n === 1 ? 'One of two' : 'Taken off');
     return;
   }
   if (act === 'tea-masala') {

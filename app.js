@@ -858,7 +858,7 @@ function renderBody() {
 
   h += '<div class="card">';
   h += '<div class="spread"><h2 style="margin:0">How we are doing</h2><span class="tiny muted">A4</span></div>';
-  h += '<p class="small muted" style="margin:8px 0 10px">One clean page: weight, training, walking, food, sleep, and what I would change. Print it or save it as a PDF.</p>';
+  h += '<p class="small muted" style="margin:8px 0 10px">One clean page: weight and body fat, training, walking, food, sleep, and what I would change. Print it or save it as a PDF.</p>';
   h += '<button class="btn gold wide" data-act="print-report">Print my progress</button>';
   h += '</div>';
 

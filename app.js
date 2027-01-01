@@ -322,6 +322,32 @@ function weekSummary() {
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function el(id) { return document.getElementById(id); }
 
+/* installing: catch the browser's own offer, and say what to tap when it does not offer one */
+let INSTALL = null;
+let INSTALLED = false;
+try { INSTALLED = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) {}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  INSTALL = e;
+  try { render(); } catch (err) {}
+});
+window.addEventListener('appinstalled', () => { INSTALL = null; INSTALLED = true; try { render(); toast('Rudra is on your home screen'); } catch (err) {} });
+
+function installCard() {
+  if (INSTALLED) return '';
+  let h = '<div class="card tight" id="install">';
+  h += '<div class="small" style="font-weight:600">Put Rudra on your home screen</div>';
+  if (INSTALL) {
+    h += '<p class="tiny muted" style="margin:6px 0 0">It opens full screen from its own icon, and works with no signal once it has opened once.</p>';
+    h += '<button class="btn gold wide" data-act="install-app" style="margin-top:10px">Install Rudra</button>';
+  } else {
+    h += '<p class="tiny muted" style="margin:6px 0 0">Open this page in Brave itself, not inside WhatsApp or another app. Then: the <b>&#8942;</b> menu, then <b>Add to Home screen</b>, then <b>Install</b>. If it only offers a shortcut, the browser has not offered the install yet - open the link once more in a Brave tab.</p>';
+    h += '<button class="btn wide" data-act="install-help" style="margin-top:10px">Show me again</button>';
+  }
+  h += '</div>';
+  return h;
+}
+
 let TAB = 'today';
 let VIEWDAY = null;      // which weekday is on screen in Today
 let SHEET = null;        // exercise id open in the sheet
@@ -554,6 +580,8 @@ function renderBody() {
 function renderPlan() {
   let h = '<div class="brand">Plan<small>The Rudra Transformation</small></div>';
   h += '<div class="rule"></div>';
+
+  h += installCard();
 
   h += '<h3>The long game, to India</h3><div class="card">';
   PHASES.forEach(p => { h += '<div class="kv" style="display:block"><b>' + esc(p[0]) + '</b><div class="small muted" style="margin-top:2px">' + esc(p[1]) + '</div></div>'; });
@@ -2693,6 +2721,18 @@ document.addEventListener('click', e => {
   }
   if (act === 'gotofood') { setTab('food'); return; }
   if (act === 'gotoplan') { setTab('plan'); return; }
+  if (act === 'install-app') {
+    if (!INSTALL) { toast('Open the page in Brave, then use the menu'); return; }
+    const ev = INSTALL;
+    INSTALL = null;
+    try { ev.prompt(); } catch (err) {}
+    Promise.resolve(ev.userChoice).then(choice => {
+      if (choice && choice.outcome === 'accepted') { INSTALLED = true; render(); toast('Installing'); }
+      else { render(); toast('No problem. The menu still has Add to Home screen'); }
+    }).catch(() => { render(); });
+    return;
+  }
+  if (act === 'install-help') { toast('Brave menu, then Add to Home screen, then Install'); return; }
   if (act === 'pt-save') {
     const b = el('ptnew');
     const v = b ? b.value.trim() : '';

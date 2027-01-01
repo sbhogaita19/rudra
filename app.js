@@ -1372,6 +1372,13 @@ function renderFood() {
   h += '<div class="between" style="margin-top:8px"><span class="tiny muted">' + (ml >= WATER_GOAL ? 'A full bottle and more. Done.' : 'About ' + litres(ml) + ' of your 2 litre bottle so far.') + '</span>';
   h += '<button class="btn sm" data-act="water-bottle">Bottle done</button></div>';
   h += '<p class="tiny muted" style="margin:8px 0 0">Two litres a day, and closer to two and a half on training days. The bottle is the measure: one full bottle is the day.</p>';
+  const masala = !!(fd.masala), hib = +(fd.hibiscus || 0);
+  h += '<div class="kv" style="margin-top:12px"><span class="small">Tea</span>';
+  h += '<span class="row" style="gap:8px">';
+  h += '<button class="btn sm' + (masala ? ' quiet' : '') + '" data-act="tea-masala">' + (masala ? 'Masala tea \u2713' : 'Masala tea') + '</button>';
+  h += '<button class="btn sm' + (hib ? ' quiet' : '') + '" data-act="tea-hibiscus">Hibiscus' + (hib ? ' ' + hib : '') + '</button>';
+  h += '</span></div>';
+  h += '<p class="tiny muted" style="margin:8px 0 0">One masala tea a day, your morning cup. Hibiscus as much as you like.</p>';
   h += '</div>';
 
   if (fd.silent) {
@@ -3127,6 +3134,18 @@ document.addEventListener('click', e => {
     const k = todayISO();
     if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
+    return;
+  }
+  if (act === 'tea-masala') {
+    const d = foodDay(foodDate());
+    if (d.masala) { delete d.masala; save(); renderFood(); toast('Taken off'); return; }
+    d.masala = true; save(); renderFood(); toast('One cup, and that is the day');
+    return;
+  }
+  if (act === 'tea-hibiscus') {
+    const d = foodDay(foodDate());
+    d.hibiscus = Math.min(20, (+d.hibiscus || 0) + 1);
+    save(); renderFood(); toast('Hibiscus, ' + d.hibiscus + ' today');
     return;
   }
   if (act === 'sleep-bed') {

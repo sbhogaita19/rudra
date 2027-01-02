@@ -136,7 +136,7 @@ function profile() {
 }
 
 function blank() {
-  return { v: 1, start: todayISO(), target: 2000, protein: 120, carbs: 250, fat: 70, fibre: 30, startKg: null, goalKg: null, profile: { name: '', age: '', dosha: '', diet: '', conditions: '' }, weights: {}, bodyFat: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
+  return { v: 1, start: todayISO(), target: 2000, protein: 120, carbs: 250, fat: 70, fibre: 30, startKg: null, goalKg: null, profile: { name: '', age: '', dosha: '', diet: '', conditions: '' }, weights: {}, bodyFat: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [], google: { worker: '', clientId: '', last: null } };
 }
 function load() {
   try {
@@ -166,6 +166,7 @@ function load() {
     if (!(+out.fat > 0)) out.fat = 70;
     if (!(+out.fibre > 0)) out.fibre = 30;
     if (!out.profile || typeof out.profile !== 'object') out.profile = { name: '', age: '', dosha: '', diet: '', conditions: '' };
+    if (!out.google || typeof out.google !== 'object') out.google = { worker: '', clientId: '', last: null };
     return out;
   } catch (e) { return blank(); }
 }
@@ -1319,6 +1320,8 @@ function renderPlan() {
 
   h += aiCardHtml();
 
+  h += googleCardHtml();
+
   h += '<h3>Before you start</h3><div class="card"><ul class="small">' +
     '<li>Tell your GP you are cutting weight, as any regular tablets may need reviewing as it drops.</li>' +
     '<li>Stop and speak to the GP if you feel dizzy or light-headed.</li>' +
@@ -1997,9 +2000,13 @@ function stepsCardHtml(date) {
   h += '<div class="kv" style="margin-top:10px"><label class="tiny muted" for="stepin">Today</label>';
   h += '<input id="stepin" class="stepsnum num" type="number" inputmode="numeric" min="0" max="200000" step="1" placeholder="0" value="' + (v ? v : '') + '" data-steps="' + esc(date) + '" aria-label="Steps today"></div>';
   h += '<div class="goalbar" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>';
-  h += '<p class="tiny muted" style="margin:6px 0 0">' + (v >= tgt ? 'Target reached. The walk counts itself.' : v ? nf(tgt - v) + ' to go.' : 'Type the number your phone shows. It keeps itself for the day.') + '</p>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">' + (v >= tgt ? 'Target reached. The walk counts itself.' : v ? nf(tgt - v) + ' to go.' : (googleOn() ? 'Sync it from Google, or type it in. Either way it stays on this phone.' : 'Type the number your phone shows. It keeps itself for the day.')) + '</p>';
   const nx = stepRungUp();
   h += '<p class="tiny muted" style="margin:6px 0 0">' + (nx ? nf(stepHits(tgt)) + ' of the last 7 days at ' + nf(tgt) + '. ' + STEP_HITS_TO_CLIMB + ' and it goes to ' + nf(nx) + '.' : 'The top rung. ' + nf(tgt) + ' a day, and the walk ticks itself.') + '</p>';
+  if (googleOn()) {
+    h += '<button class="btn sm wide" style="margin-top:10px" data-act="google-sync">' + (GMSG.busy ? 'Reading from Google\u2026' : 'Sync today\u2019s steps from Google') + '</button>';
+    if (GMSG.text) h += '<p class="tiny" style="margin:6px 0 0;color:' + (GMSG.err ? 'var(--red)' : 'var(--muted)') + '">' + esc(GMSG.text) + '</p>';
+  }
   h += '</div>';
   return h;
 }
@@ -2964,6 +2971,252 @@ function aiCardHtml() {
 }
 
 
+/* ---------- steps from Google ---------- */
+
+/* His phone's steps, read straight from Google Health.
+   Two public addresses are needed, both from a one-off setup on a computer:
+   a small Cloudflare Worker that passes the request through, and an OAuth
+   Client ID. Neither is a secret, and both stay on this phone. The typed
+   steps box stays as the fallback, and nothing here runs unless he taps. */
+
+const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly';
+const GIS_SRC = 'https://accounts.google.com/gsi/client';
+let GIS_P = null;
+let GTOK = null;
+let GMSG = { busy: false, err: false, text: '' };
+
+function googleCfg() {
+  if (!S.google || typeof S.google !== 'object') S.google = {};
+  const g = S.google;
+  if (typeof g.worker !== 'string') g.worker = '';
+  if (typeof g.clientId !== 'string') g.clientId = '';
+  if (!g.last || typeof g.last !== 'object') g.last = null;
+  return g;
+}
+function googleOn() { const g = googleCfg(); return !!(g.worker && g.clientId); }
+function workerBase() { return String(googleCfg().worker || '').trim().replace(/\/+$/, ''); }
+function gRender() {
+  if (TAB === 'today') renderToday();
+  else if (TAB === 'plan') renderPlan();
+}
+function gMsgHtml() {
+  if (!GMSG.text) return '';
+  return '<p class="tiny" style="margin:8px 0 0;color:' + (GMSG.err ? 'var(--red)' : 'var(--muted)') + '">' + esc(GMSG.text) + '</p>';
+}
+
+/* Google's own sign-in script, loaded only when it is needed */
+function loadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  if (GIS_P) return GIS_P;
+  GIS_P = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = GIS_SRC;
+    s.async = true;
+    s.defer = true;
+    s.onload = () => res();
+    s.onerror = () => { GIS_P = null; rej(new Error('Google sign-in did not load. Check the signal and try again.')); };
+    document.head.appendChild(s);
+  });
+  return GIS_P;
+}
+
+/* A token from Google, for the steps scope only. It lives in memory and is
+   never written down, so closing the app forgets it. */
+function googleToken() {
+  return new Promise((resolve, reject) => {
+    const g = googleCfg();
+    let client;
+    try {
+      client = google.accounts.oauth2.initTokenClient({
+        client_id: g.clientId,
+        scope: GOOGLE_SCOPE,
+        callback: r => {
+          if (!r || r.error || !r.access_token) {
+            reject(new Error('Google did not allow it' + (r && r.error ? ' (' + r.error + ')' : '') + '.'));
+            return;
+          }
+          GTOK = { token: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+          resolve(r.access_token);
+        },
+        error_callback: e => reject(new Error(e && e.type === 'popup_closed'
+          ? 'The Google window was closed before it finished.'
+          : 'Google sign-in did not finish' + (e && e.type ? ' (' + e.type + ')' : '') + '.'))
+      });
+    } catch (e) { reject(new Error('Google sign-in did not start. Check the Client ID.')); return; }
+    client.requestAccessToken({ prompt: '' });
+  });
+}
+
+/* one tap: token if we need one, then the steps */
+function googleSync() {
+  if (!googleOn()) { toast('Add the Worker address and the Client ID first'); return; }
+  if (!(window.google && google.accounts && google.accounts.oauth2)) {
+    GMSG = { busy: true, err: false, text: 'Loading Google. Tap again in a second.' };
+    gRender();
+    loadGis().then(() => {
+      GMSG = { busy: false, err: false, text: 'Ready. Tap Sync today\u2019s steps.' };
+      gRender();
+    }).catch(e => {
+      GMSG = { busy: false, err: true, text: e.message };
+      gRender();
+    });
+    return;
+  }
+  GMSG = { busy: true, err: false, text: 'Asking Google\u2026' };
+  gRender();
+  const live = GTOK && GTOK.exp > Date.now() + 30000;
+  const p = live ? Promise.resolve(GTOK.token) : googleToken();
+  p.then(tok => pullGoogleSteps(tok)).catch(e => {
+    GMSG = { busy: false, err: true, text: (e && e.message) || 'Google did not answer.' };
+    gRender();
+  });
+}
+
+async function pullGoogleSteps(token) {
+  const date = todayISO();
+  GMSG = { busy: true, err: false, text: 'Reading today\u2019s steps\u2026' };
+  gRender();
+  let n = null;
+  try {
+    n = await stepsFromGoogle(workerBase(), token, date);
+  } catch (e) {
+    GMSG = { busy: false, err: true, text: (e && e.message) || 'Google did not answer.' };
+    gRender();
+    return;
+  }
+  if (n === null) {
+    GMSG = { busy: false, err: true, text: 'Google has no steps for today yet. Walk a little and try again.' };
+    gRender();
+    return;
+  }
+  applyGoogleSteps(date, n);
+  GMSG = { busy: false, err: false, text: 'Read from Google just now.' };
+  gRender();
+}
+
+/* the same bookkeeping the typed box does, so the ladder and the walk tick
+   behave exactly the same either way */
+function applyGoogleSteps(date, n) {
+  const v = Math.max(0, Math.min(200000, Math.round(Number(n) || 0)));
+  if (v > 0) S.steps[date] = v; else delete S.steps[date];
+  if (v >= stepTarget() && !(S.walks || {})[date]) { S.walks[date] = true; S.stepsAuto[date] = true; }
+  else if (v < stepTarget() && (S.stepsAuto || {})[date]) { delete S.walks[date]; delete S.stepsAuto[date]; }
+  googleCfg().last = { date: date, steps: v, at: new Date().toISOString() };
+  save();
+  const climbed = stepCheck();
+  if (climbed) toast('Target up to ' + climbed.toLocaleString('en-GB') + ' steps');
+  else toast('Today: ' + v.toLocaleString('en-GB') + ' steps from Google');
+}
+
+function civilAt(dateISO) {
+  const p = String(dateISO).split('-').map(Number);
+  return { date: { year: p[0], month: p[1], day: p[2] }, time: { hours: 0, minutes: 0, seconds: 0, nanos: 0 } };
+}
+function rollupTotal(j) {
+  const pts = (j && j.rollupDataPoints) || [];
+  let total = null;
+  for (const p of pts) {
+    const s = p && p.steps;
+    if (!s) continue;
+    const v = Number(s.countSum);
+    if (!isFinite(v)) continue;
+    total = (total === null ? 0 : total) + v;
+  }
+  return total;
+}
+function listTotal(j) {
+  const pts = (j && j.dataPoints) || [];
+  let total = null;
+  for (const p of pts) {
+    const s = p && p.steps;
+    if (!s) continue;
+    const raw = s.count !== undefined ? s.count : (s.countSum !== undefined ? s.countSum : s.count_sum);
+    const v = Number(raw);
+    if (!isFinite(v)) continue;
+    total = (total === null ? 0 : total) + v;
+  }
+  return total;
+}
+function googleWhy(r, j) {
+  const e = (j && j.error) || {};
+  const det = e.details && e.details[0] && e.details[0].reason;
+  if (r.status === 401) return 'Google needs you to sign in again. Tap Sync.';
+  if (r.status === 403) return 'Google refused it: ' + (det || e.status || e.message || 'no access') + '. Check the scope and the test user.';
+  if (r.status === 400) return 'Google rejected the request: ' + (det || e.message || 'bad request') + '.';
+  return 'Google answered ' + r.status + (e.message ? ': ' + e.message : '.');
+}
+
+/* Today's steps, from Google's daily rollup. If that comes back in a shape the
+   app does not expect, the same day's raw points are added up instead. */
+async function stepsFromGoogle(base, token, dateISO) {
+  const head = { 'Authorization': 'Bearer ' + token };
+  const next = addDays(dateISO, 1);
+  let r, j;
+  try {
+    r = await fetch(base + '/health/v4/users/me/dataTypes/steps/dataPoints:dailyRollUp', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, head),
+      body: JSON.stringify({ range: { start: civilAt(dateISO), end: civilAt(next) }, windowSizeDays: 1 })
+    });
+    j = await r.json().catch(() => null);
+  } catch (e) {
+    throw new Error('Could not reach the Worker address. Check it in Plan.');
+  }
+  if (r.ok) {
+    const n = rollupTotal(j);
+    if (n !== null) return n;
+  }
+  const f = 'steps.interval.civil_start_time >= "' + dateISO + '" AND steps.interval.civil_start_time < "' + next + '"';
+  let r2, j2;
+  try {
+    r2 = await fetch(base + '/health/v4/users/me/dataTypes/steps/dataPoints?pageSize=10000&filter=' + encodeURIComponent(f), { headers: head });
+    j2 = await r2.json().catch(() => null);
+  } catch (e) {
+    throw new Error(r.ok ? 'Could not reach the Worker address. Check it in Plan.' : googleWhy(r, j));
+  }
+  if (!r2.ok) throw new Error(r.ok ? googleWhy(r2, j2) : googleWhy(r, j));
+  return listTotal(j2);
+}
+
+function lastSyncWords() {
+  const g = googleCfg();
+  if (!g.last) return 'Not read yet.';
+  const d = parseISO(g.last.date);
+  const t = new Date(g.last.at);
+  const hhmm = isNaN(t.getTime()) ? '' : ' at ' + t.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(' ', '');
+  const n = Number(g.last.steps).toLocaleString('en-GB');
+  return g.last.date === todayISO()
+    ? 'Today: ' + n + ' steps' + hhmm + '.'
+    : 'Last read: ' + n + ' steps on ' + DAYNAME[dayKey(g.last.date)] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) + hhmm + '.';
+}
+
+function googleCardHtml() {
+  const g = googleCfg();
+  const on = googleOn();
+  let h = '<h3>Steps from Google</h3><div class="card">';
+  if (!on) {
+    h += '<p class="small" style="margin:0 0 10px">Rudra can read today\u2019s steps straight from Google Health, so the box on Today fills itself. It needs two public addresses from a one-off setup on a computer, and it costs nothing.</p>';
+    h += '<input class="wide" id="gworker" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-size:14px" placeholder="https://rudra-steps.you.workers.dev" value="' + esc(g.worker) + '">';
+    h += '<input class="wide" id="gclient" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:8px;font-size:14px" placeholder="Client ID, ...googleusercontent.com" value="' + esc(g.clientId) + '">';
+    h += '<button class="btn gold wide" style="margin-top:10px" data-act="google-save">Save and connect</button>';
+    h += '<p class="tiny muted" style="margin:10px 0 0">Setting it up needs a Google Cloud project and a free Cloudflare Worker, both on a computer. The Worker code is in the app\u2019s repo as <b>worker.js</b>. Neither address is a secret. The steps stay on this phone, and the typed box still works.</p>';
+    h += gMsgHtml();
+  } else {
+    h += '<div class="between"><span class="small" style="font-weight:600">Connected</span><span class="tiny muted">Google Health</span></div>';
+    h += '<p class="tiny muted" style="margin:6px 0 0">' + esc(lastSyncWords()) + '</p>';
+    h += '<button class="btn gold wide" style="margin-top:10px' + (GMSG.busy ? ';opacity:.5' : '') + '" data-act="google-sync"' + (GMSG.busy ? ' disabled' : '') + '>' + (GMSG.busy ? 'Reading from Google\u2026' : 'Sync today\u2019s steps') + '</button>';
+    h += '<div class="row" style="margin-top:8px"><button class="btn sm" data-act="google-test">Test the address</button><button class="btn sm quiet" data-act="google-off">Turn it off</button></div>';
+    h += gMsgHtml();
+    h += '<details style="margin-top:12px"><summary class="tiny muted">Change the setup</summary>';
+    h += '<input class="wide" id="gworker" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:8px;font-size:14px" placeholder="https://rudra-steps.you.workers.dev" value="' + esc(g.worker) + '">';
+    h += '<input class="wide" id="gclient" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:8px;font-size:14px" placeholder="Client ID, ...googleusercontent.com" value="' + esc(g.clientId) + '">';
+    h += '<button class="btn wide" style="margin-top:8px" data-act="google-save">Save the setup</button>';
+    h += '</details>';
+  }
+  h += '</div>';
+  return h;
+}
+
 /* ---------- where he is, and the years ahead ---------- */
 
 /* The one place the whole picture is worked out: his weights, the last seven days,
@@ -3876,6 +4129,47 @@ document.addEventListener('click', e => {
     if (FOOD && FOOD.say && FOOD.say.items) { FOOD.say.skip[i] = !FOOD.say.skip[i]; renderFoodSheet(); }
     return;
   }
+  if (act === 'google-save') {
+    const w = String(((el('gworker') || {}).value) || '').trim().replace(/\/+$/, '');
+    const c = String(((el('gclient') || {}).value) || '').trim();
+    if (!/^https:\/\/\S+$/.test(w)) { toast('Paste the Worker address, starting https://'); return; }
+    if (!/\.apps\.googleusercontent\.com$/.test(c)) { toast('That is not a Client ID'); return; }
+    const g = googleCfg();
+    g.worker = w;
+    g.clientId = c;
+    save();
+    loadGis().catch(() => {});
+    GMSG = { busy: false, err: false, text: 'Saved on this phone. Tap Sync today\u2019s steps and allow Google.' };
+    renderPlan();
+    toast('Saved on this phone');
+    return;
+  }
+  if (act === 'google-sync') { googleSync(); return; }
+  if (act === 'google-test') {
+    const base = workerBase();
+    if (!base) { toast('Add the Worker address first'); return; }
+    GMSG = { busy: true, err: false, text: 'Checking the address\u2026' };
+    gRender();
+    fetch(base + '/ping').then(r => r.json().catch(() => null)).then(j => {
+      GMSG = j && j.ok
+        ? { busy: false, err: false, text: 'The address answers. Now tap Sync today\u2019s steps.' }
+        : { busy: false, err: true, text: 'The address answered, but not like the Worker. Check it is the Worker\u2019s own address.' };
+      gRender();
+    }).catch(() => {
+      GMSG = { busy: false, err: true, text: 'Nothing answered at that address. Check it, and that the Worker is deployed.' };
+      gRender();
+    });
+    return;
+  }
+  if (act === 'google-off') {
+    S.google = { worker: '', clientId: '', last: null };
+    GTOK = null;
+    GMSG = { busy: false, err: false, text: '' };
+    save();
+    renderPlan();
+    toast('Turned off. The steps you have stay.');
+    return;
+  }
   if (act === 'ai-save') {
     const v = el('aikey');
     const k = v ? String(v.value || '').trim() : '';
@@ -4263,5 +4557,7 @@ if ('serviceWorker' in navigator) {
     });
   });
 }
+
+if (googleOn()) loadGis().catch(() => {});
 
 render();

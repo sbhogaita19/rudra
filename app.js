@@ -121,15 +121,22 @@ const PLAN = {
 };
 
 const PHASES = [
-  ['Now to about August 2027', 'Cut to 65 kg at about 11%. Abs should start showing.'],
-  ['August 2027 to October 2030', 'Eat a bit more and build chest, arms and back slowly, staying under about 15%.'],
-  ['October 2030 to February 2031', 'Final sharpen-up for the six pack and the V. India trip: February 2031.']
+  ['The cut', 'Lose the weight slowly, about 0.4 to 0.5 kg a week, and learn the sessions and the eating window.'],
+  ['The build', 'Eat a little more and build chest, arms and back slowly while the waist stays put.'],
+  ['The sharpen', 'Hold the weight, hold the strength, and let the lines come through.']
 ];
 
 /* ---------- state ---------- */
 
+function profile() {
+  if (!S.profile || typeof S.profile !== 'object') S.profile = { name: '', age: '', dosha: '', diet: '', conditions: '' };
+  const p = S.profile;
+  const g = k => String(p[k] === undefined || p[k] === null ? '' : p[k]).trim();
+  return { name: g('name'), age: g('age'), dosha: g('dosha'), diet: g('diet'), conditions: g('conditions') };
+}
+
 function blank() {
-  return { v: 1, start: '2027-01-04', target: 1900, protein: 130, carbs: 200, fat: 60, fibre: 30, startKg: 77.25, goalKg: 65, weights: {}, bodyFat: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
+  return { v: 1, start: todayISO(), target: 2000, protein: 120, carbs: 250, fat: 70, fibre: 30, startKg: null, goalKg: null, profile: { name: '', age: '', dosha: '', diet: '', conditions: '' }, weights: {}, bodyFat: {}, logs: {}, starts: {}, cal: [], food: {}, aiModel: '', med: {}, journal: [], walks: {}, steps: {}, stepsAuto: {}, sitMin: 10, found: [], pt: [], favs: [], dishes: [], ptWt: {}, ptSwap: {}, mv: {}, plate: {}, vik: [], urge: [], snackWait: null, sleep: [] };
 }
 function load() {
   try {
@@ -155,11 +162,10 @@ function load() {
     if (!Array.isArray(out.sleep)) out.sleep = [];
     if (!out.ptWt || typeof out.ptWt !== 'object') out.ptWt = {};
     if (!out.ptSwap || typeof out.ptSwap !== 'object') out.ptSwap = {};
-    if (!(+out.carbs > 0)) out.carbs = 200;
-    if (!(+out.fat > 0)) out.fat = 60;
+    if (!(+out.carbs > 0)) out.carbs = 250;
+    if (!(+out.fat > 0)) out.fat = 70;
     if (!(+out.fibre > 0)) out.fibre = 30;
-    if (!(+out.startKg > 0)) out.startKg = 77.25;
-    if (!(+out.goalKg > 0)) out.goalKg = 65;
+    if (!out.profile || typeof out.profile !== 'object') out.profile = { name: '', age: '', dosha: '', diet: '', conditions: '' };
     return out;
   } catch (e) { return blank(); }
 }
@@ -180,7 +186,8 @@ function addDays(s, n) { const d = parseISO(s); d.setDate(d.getDate() + n); retu
 function dayKey(s) { return DAYS[parseISO(s).getDay()]; }
 function pretty(s) { const d = parseISO(s); return DAYNAME[dayKey(s)] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; }
 function shortDate(s) { const d = parseISO(s); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
-function kg(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+function floorKcal() { return Math.max(1700, Math.round(S.target * 0.9)); }
+function kg(n) { return (n === null || n === undefined || !isFinite(n)) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
 function kcal(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 
 /* ---------- logs ---------- */
@@ -267,7 +274,7 @@ function bodyStats() {
   let flatWeeks = 0;
   for (const d of deltas) { if (d > -0.2) flatWeeks++; else break; }
 
-  const startWeight = S.weights[S.start] !== undefined ? S.weights[S.start] : 77.25;
+  const startWeight = S.weights[S.start] !== undefined ? S.weights[S.start] : (+S.startKg > 0 ? +S.startKg : null);
   const now = thisWeek !== null ? thisWeek : (Object.keys(S.weights).length ? S.weights[Object.keys(S.weights).sort().pop()] : null);
 
   return { thisWeek, lastWeek, delta, flatWeeks, deltas, startWeight, now };
@@ -279,9 +286,9 @@ function calorieAdvice(st) {
   if (d <= -0.7) return { kind: 'up', text: 'Down ' + kg(Math.abs(d)) + ' kg this week, faster than 0.7. Add a roti or some rice, about 150 kcal.', target: S.target + 150 };
   if (d <= -0.2) return { kind: 'hold', text: 'Down ' + kg(Math.abs(d)) + ' kg this week. On pace. Change nothing.' };
   if (st.flatWeeks >= 2) {
-    const t = Math.max(1700, S.target - 150);
-    if (t === S.target) return { kind: 'floor', text: 'Flat for ' + st.flatWeeks + ' weeks and already at the 1,700 floor. Hold it and keep the walks.' };
-    return { kind: 'down', text: 'Flat for ' + st.flatWeeks + ' weeks. Take off about 150 kcal, not below 1,700.', target: t };
+    const t = Math.max(floorKcal(), S.target - 150);
+    if (t === S.target) return { kind: 'floor', text: 'Flat for ' + st.flatWeeks + ' weeks and already at the floor of ' + kcal(floorKcal()) + '. Hold it and keep the walks.' };
+    return { kind: 'down', text: 'Flat for ' + st.flatWeeks + ' weeks. Take off about 150 kcal, not below ' + kcal(floorKcal()) + '.', target: t };
   }
   return { kind: 'wait', text: 'Flat this week. One week is not a stall, give it two or three before you change anything.' };
 }
@@ -345,6 +352,11 @@ function weekSummary() {
     if (fFw && fFw.date !== fLw.date) { const d = Math.round((fLw.v - fFw.v) * 10) / 10; fl += d === 0 ? ', no change' : (d < 0 ? ', down ' : ', up ') + Math.abs(d) + '%'; }
     lines.push(fl);
   }
+  const ms = milestoneRows();
+  if (ms.length) {
+    const nxt = ms.find(m => m.togo === null || m.togo > 0);
+    if (nxt) lines.push('Chunks: ' + kg(nxt.kg) + ' kg by ' + pretty(nxt.date) + ' (' + nxt.state + ')');
+  }
   let isabDays = 0, isabTicks = 0;
   for (let i = 0; i < 7; i++) {
     const di = (S.food || {})[addDays(t, -i)] || {};
@@ -353,8 +365,9 @@ function weekSummary() {
   }
   if (isabTicks) lines.push('Isabgol: ' + isabTicks + ' of 14, on ' + isabDays + (isabDays === 1 ? ' day' : ' days'));
   let stepDays = 0, stepSum = 0, stepHit = 0;
-  for (let i = 0; i < 7; i++) { const sv = daySteps(addDays(t, -i)); if (sv) { stepDays++; stepSum += sv; if (sv >= STEP_GOAL) stepHit++; } }
-  if (stepDays) lines.push('Steps: ' + Math.round(stepSum / stepDays).toLocaleString('en-GB') + ' a day on average, ' + STEP_GOAL.toLocaleString('en-GB') + ' or more on ' + stepHit + ' of the last seven days');
+  const sTg = stepTarget();
+  for (let i = 0; i < 7; i++) { const sv = daySteps(addDays(t, -i)); if (sv) { stepDays++; stepSum += sv; if (sv >= sTg) stepHit++; } }
+  if (stepDays) lines.push('Steps: ' + Math.round(stepSum / stepDays).toLocaleString('en-GB') + ' a day on average, ' + sTg.toLocaleString('en-GB') + ' or more on ' + stepHit + ' of the last seven days');
   const urges = urgeWeek();
   const up = urges.filter(u => u.outcome === 'passed').length, ua = urges.filter(u => u.outcome === 'ate').length;
   if (urges.length) lines.push('Snacking: ' + up + (up === 1 ? ' urge' : ' urges') + ' passed, ' + ua + ' eaten, in the last seven days');
@@ -441,7 +454,7 @@ function renderToday() {
   h += '<div class="tiny muted" style="text-align:right">' + (before ? 'Starts Mon 4 Jan' : 'Week ' + weekNo()) + '</div></div>';
   h += '<div class="rule"></div>';
 
-  h += '<div class="greet"><div class="hi">' + greetWord() + ', Sandeep</div><div class="hl">' + esc(greetLine(t, before, day)) + '</div></div>';
+  h += '<div class="greet"><div class="hi">' + greetWord() + (profile().name ? ', ' + esc(profile().name) : '') + '</div><div class="hl">' + esc(greetLine(t, before, day)) + '</div></div>';
 
   if (before) {
     h += '<div class="card tight note">Your plan starts Monday 4 January, with Push + Pull-Ups. Nothing to prove today. When you are ready, put your starting weights in and the first session will be waiting.</div>';
@@ -452,7 +465,7 @@ function renderToday() {
   {
     const taken = !!(S.mv && S.mv[todayISO()]);
     h += '<div class="card tight" style="display:flex;align-items:center;justify-content:space-between;gap:12px">';
-    h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. Your own D3 counts as the vitamin D.</div></div>';
+    h += '<div><div class="small" style="font-weight:600">Multivitamin</div><div class="tiny muted">One a day, with breakfast. If you already take vitamin D, that counts as your vitamin D.</div></div>';
     h += '<button class="btn sm' + (taken ? ' quiet' : '') + '" data-act="mv-tick">' + (taken ? 'Taken \u2713' : 'Take it') + '</button>';
     h += '</div>';
   }
@@ -504,6 +517,83 @@ function renderToday() {
 
   el('app').innerHTML = h;
   paintTimer();
+}
+
+/* ---------- calories that follow the weekly weight ---------- */
+function isoOf(d) {
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function daysBetween(a, b) { return Math.round((parseISO(b) - parseISO(a)) / 864e5); }
+
+function autoCalorieCheck() {
+  const t = todayISO();
+  const st = bodyStats();
+  if (st.thisWeek === null || st.lastWeek === null) return null;
+  const last = (S.calAuto || {}).last;
+  if (last) { if (daysBetween(last, t) < 7) return null; }
+  else if (daysBetween(S.start || t, t) < 10) return null;
+  const d = st.delta;
+  let next = null, why = '';
+  if (d > -0.2) { next = S.target - 150; why = 'the weekly average was flat'; }
+  else if (d < -0.8) { next = S.target + 150; why = 'the weekly average dropped ' + kg(Math.abs(d)) + ' kg'; }
+  if (next === null) return null;
+  next = Math.max(floorKcal(), Math.min(2800, Math.round(next / 10) * 10));
+  if (next === S.target) return null;
+  const from = S.target;
+  S.target = next;
+  S.calAuto = { date: t, from: from, to: next, why: why, last: t };
+  S.cal.push({ date: t, from: from, to: next, why: why });
+  save();
+  return { from: from, to: next, why: why };
+}
+function calAutoCard() {
+  const a = S.calAuto;
+  if (!a || !a.date || daysBetween(a.date, todayISO()) > 21) return '';
+  let h = '<div class="note" style="margin-top:12px"><b>Calories changed</b><div class="small" style="margin-top:4px">From ' + kcal(a.from) + ' to ' + kcal(a.to) + ' on ' + pretty(a.date) + ', because ' + esc(a.why) + '. The floor is ' + kcal(floorKcal()) + ' and it will not go under it.</div></div>';
+  return h;
+}
+
+/* ---------- the three month chunks ---------- */
+function milestones() {
+  const startW = +S.startKg > 0 ? +S.startKg : null, goalW = +S.goalKg > 0 ? +S.goalKg : null;
+  if (startW === null || goalW === null || startW <= goalW) return [];
+  if (Array.isArray(S.milestones) && S.milestones.length) return S.milestones;
+  const start = parseISO(S.start || todayISO());
+  const total = startW - goalW;
+  const out = [0.4, 0.7, 1].map((f, i) => {
+    const d = new Date(start.getFullYear(), start.getMonth() + 3 * (i + 1), start.getDate());
+    return { date: isoOf(d), kg: Math.round((startW - total * f) * 10) / 10 };
+  });
+  S.milestones = out;
+  save();
+  return out;
+}
+function milestoneRows() {
+  const ms = milestones();
+  if (!ms.length) return [];
+  const st = bodyStats();
+  const now = st.thisWeek !== null ? st.thisWeek : null;
+  const startW = +S.startKg;
+  return ms.map(m => {
+    const togo = now !== null ? Math.round((now - m.kg) * 10) / 10 : null;
+    let state;
+    if (now === null) state = 'no weigh-in yet';
+    else if (togo <= 0) state = 'done';
+    else state = kg(togo) + ' kg to go';
+    return { date: m.date, kg: m.kg, state: state, togo: togo };
+  });
+}
+function milestonesCard() {
+  const rows = milestoneRows();
+  if (!rows.length) return '';
+  let h = '<div class="card"><h2>The chunks</h2>';
+  rows.forEach(r => {
+    h += '<div class="kv"><span>' + pretty(r.date) + '</span><b class="num">' + kg(r.kg) + ' kg <span class="tiny muted" style="font-weight:400">' + esc(r.state) + '</span></b></div>';
+  });
+  h += '<p class="tiny muted" style="margin:10px 0 0">Three chunks, three months apart, from your start weight and your goal. Each one is a checkpoint, not a deadline.</p>';
+  h += '</div>';
+  return h;
 }
 
 /* ---------- printable report ---------- */
@@ -690,7 +780,7 @@ function reportHtml() {
   let sDays = 0, sSum = 0, sHit = 0, walkDays = 0;
   for (let i = 0; i < 7; i++) {
     const d = addDays(t, -i), v = daySteps(d);
-    if (v) { sDays++; sSum += v; if (v >= STEP_GOAL) sHit++; }
+    if (v) { sDays++; sSum += v; if (v >= stepTarget()) sHit++; }
     if ((S.walks || {})[d]) walkDays++;
   }
   const nights = (S.sleep || []).filter(r => !r.open && sleepMins(r) !== null && r.wakeDate >= addDays(t, -6));
@@ -704,10 +794,10 @@ function reportHtml() {
 
   h += '<h3>Weight</h3>';
   h += reportRows([
-    ['Started at', kg(j.startW) + ' kg'],
-    ['This morning', kg(j.now) + ' kg'],
-    ['Down', j.lost > 0 ? kg(j.lost) + ' kg' : 'not yet'],
-    ['To go', j.togo > 0 ? kg(j.togo) + ' kg to ' + kg(j.goalW) + ' kg' : 'at goal weight'],
+    ['Started at', j.startW !== null ? kg(j.startW) + ' kg' : null],
+    ['This morning', j.now !== null ? kg(j.now) + ' kg' : null],
+    ['Down', j.lost > 0 ? kg(j.lost) + ' kg' : (j.startW !== null ? 'not yet' : null)],
+    ['To go', j.togo !== null ? (j.togo > 0 ? kg(j.togo) + ' kg to ' + kg(j.goalW) + ' kg' : 'at goal weight') : null],
     ['7 day average', st.thisWeek !== null ? kg(st.thisWeek) + ' kg' : 'not enough weights yet'],
     ['Change on last week', st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet'],
     ['Body fat', fatLatest() ? fatLatest().v + '% on ' + pretty(fatLatest().date) : 'not logged yet'],
@@ -725,10 +815,10 @@ function reportHtml() {
   h += '<h3>Walking</h3>';
   h += reportRows([
     ['Steps averaged', sDays ? nf(Math.round(sSum / sDays)) + ' a day' : 'none typed in yet'],
-    ['Days at ' + nf(STEP_GOAL) + ' or more', sDays ? sHit + ' of the last 7' : 'none yet'],
+    ['Days at ' + nf(stepTarget()) + ' or more', sDays ? sHit + ' of the last 7' : 'none yet'],
     ['Walk ticked', walkDays + ' of the last 7 days']
   ]);
-  h += '<p class="rnote">35 to 40 minutes and ' + nf(STEP_GOAL) + ' steps a day, separate from the session.</p>';
+  h += '<p class="rnote">35 to 40 minutes and ' + nf(stepTarget()) + ' steps a day, separate from the session.</p>';
 
   h += '<h3>Food</h3>';
   h += reportRows([
@@ -762,6 +852,165 @@ function reportHtml() {
   h += '</div>';
   return h;
 }
+/* ---------- the report he can hand to his PT ---------- */
+function ptSections(kind) {
+  const t = todayISO();
+  const j = journeyFacts();
+  const st = bodyStats();
+  const nf = n => Number(n).toLocaleString('en-GB');
+  const secs = [];
+  if (kind === 'pt') {
+    const w = [];
+    if (j.startW !== null) w.push('Start weight: ' + kg(j.startW) + ' kg' + (S.start && S.start <= todayISO() ? ' on ' + pretty(S.start) : ''));
+    if (st.thisWeek !== null) w.push('Seven day average: ' + kg(st.thisWeek) + ' kg');
+    if (st.delta !== null) w.push('Change on the week before: ' + (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg');
+    if (j.goalW !== null) w.push('Goal: ' + kg(j.goalW) + ' kg' + (j.togo !== null && j.togo > 0 ? ', ' + kg(j.togo) + ' kg to go' : ''));
+    const fl = fatLatest();
+    if (fl) w.push('Body fat: ' + fl.v + '% on ' + pretty(fl.date));
+    milestoneRows().forEach(m => w.push('Chunk, ' + pretty(m.date) + ': ' + kg(m.kg) + ' kg (' + m.state + ')'));
+    secs.push(['Where I am', w.length ? w : ['Nothing logged yet.']]);
+
+    let sessions = 0, sets = 0;
+    for (let i = 0; i < 7; i++) { const sd = setsDone(addDays(t, -i)); if (sd.done > 0) { sessions++; sets += sd.done; } }
+    const ups = [];
+    Object.keys(PLAN).forEach(k => PLAN[k].items.forEach(ex => {
+      const now = bestWeight(ex.id, addDays(t, -6), t);
+      const before = bestWeight(ex.id, addDays(t, -13), addDays(t, -7));
+      if (now !== null && before !== null && now > before) ups.push(ex.name + ' ' + now + ' kg');
+    }));
+    secs.push(['Training, last seven days', [
+      'Sessions: ' + sessions + ' of 5 planned',
+      'Sets logged: ' + (sets || 'none'),
+      'Went up: ' + (ups.length ? ups.join(', ') : 'nothing this week')
+    ]]);
+
+    const sTg = stepTarget();
+    let sDays = 0, sSum = 0, sHit = 0, walkDays = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(t, -i), v = daySteps(d);
+      if (v) { sDays++; sSum += v; if (v >= sTg) sHit++; }
+      if ((S.walks || {})[d]) walkDays++;
+    }
+    secs.push(['Walking', [
+      'Target: ' + nf(sTg) + ' steps a day',
+      'Average: ' + (sDays ? nf(Math.round(sSum / sDays)) : 'nothing typed in') ,
+      'Days at target: ' + sHit + ' of 7',
+      'Walk ticked: ' + walkDays + ' of 7'
+    ]]);
+
+    let fDays = 0, kc = 0, pr = 0, cb = 0, fa = 0, fb = 0, water = 0, isab = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(t, -i), ft = foodTotals(d), fd = foodDay(d);
+      if (ft.kcal > 0) { fDays++; kc += ft.kcal; pr += ft.protein; cb += ft.carbs; fa += ft.fat; fb += ft.fibre; }
+      water += (fd.waterMl || 0);
+      isab += ((fd.isab && fd.isab.lunch) ? 1 : 0) + ((fd.isab && fd.isab.dinner) ? 1 : 0);
+    }
+    const av = n => fDays ? Math.round(n / fDays) : 0;
+    secs.push(['Food, last seven days', [
+      'Days logged: ' + fDays + ' of 7',
+      'Calories: ' + (fDays ? kcal(av(kc)) + ' a day against a target of ' + kcal(S.target) : 'nothing logged'),
+      'Protein: ' + (fDays ? av(pr) + ' g against ' + S.protein + ' g' : 'nothing logged'),
+      'Carbs, fat, fibre: ' + (fDays ? av(cb) + ' g, ' + av(fa) + ' g, ' + av(fb) + ' g' : 'nothing logged'),
+      'Water: ' + (water ? (Math.round(water / 100) / 10).toFixed(1) + ' L over the week' : 'nothing logged'),
+      'Isabgol: ' + isab + ' of 14'
+    ]]);
+
+    const nights = (S.sleep || []).filter(r => !r.open && sleepMins(r) !== null && r.wakeDate >= addDays(t, -6));
+    secs.push(['Sleep', nights.length
+      ? ['Nights recorded: ' + nights.length, 'Average: ' + minsWords(Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length))]
+      : ['Nothing recorded yet']]);
+
+    let pDays = 0;
+    for (let i = 0; i < 7; i++) if ((S.plate || {})[addDays(t, -i)]) pDays++;
+    const urges = urgeWeek();
+    const vik = (S.vik || [])[(S.vik || []).length - 1];
+    secs.push(['Habits', [
+      'One plate, no seconds: ' + pDays + ' of 7',
+      'Snack urges: ' + urges.filter(u => u.outcome === 'passed').length + ' passed, ' + urges.filter(u => u.outcome === 'ate').length + ' eaten',
+      'Dosha check: ' + (vik ? vikTitle(vik) + ' on ' + pretty(vik.date) : 'not done yet')
+    ]]);
+
+    const shows = [];
+    if (fDays < 5) shows.push('Food went in on ' + fDays + ' of 7 days, so the averages are thin.');
+    if (fDays && av(pr) < S.protein - 10) shows.push('Protein averaged ' + av(pr) + ' g against ' + S.protein + ' g.');
+    if (sDays && Math.round(sSum / sDays) < sTg) shows.push('Steps averaged ' + nf(Math.round(sSum / sDays)) + ' against a target of ' + nf(sTg) + '.');
+    if (nights.length && Math.round(nights.reduce((n, r) => n + sleepMins(r), 0) / nights.length) < 420) shows.push('Sleep averaged under seven hours.');
+    if (sessions < 3) shows.push('Sessions: ' + sessions + ' in seven days.');
+    if (st.delta !== null && st.delta < -1.2) shows.push('Losing faster than a kilo a week, which is quicker than planned.');
+    secs.push(['What the record shows together', shows.length ? shows : ['Nothing stood out this week.']]);
+    secs.push(['For my PT', [
+      'Is the calorie target still right?',
+      'What should change in the plan for the next three months?',
+      'Anything in these numbers worth a closer look?'
+    ]]);
+  } else {
+    const dayLine = d => {
+      const ft = foodTotals(d), fd = foodDay(d), sd = setsDone(d);
+      const parts = [];
+      if (ft.kcal) parts.push(kcal(ft.kcal) + ' kcal, ' + Math.round(ft.protein) + ' g protein');
+      const sv = daySteps(d);
+      if (sv) parts.push(nf(sv) + ' steps');
+      const sl = (S.sleep || []).find(r => r.wakeDate === d && !r.open && sleepMins(r) !== null);
+      if (sl) parts.push('slept ' + minsWords(sleepMins(sl)));
+      if (sd.done) parts.push(sd.done + ' of ' + sd.total + ' sets');
+      const hab = [];
+      if ((S.plate || {})[d]) hab.push('one plate');
+      if (fd.isab && fd.isab.lunch) hab.push('isabgol lunch');
+      if (fd.isab && fd.isab.dinner) hab.push('isabgol dinner');
+      if (fd.masala) hab.push('masala tea');
+      if (hab.length) parts.push(hab.join(', '));
+      return parts.join(' \u00b7 ');
+    };
+    const rows = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = addDays(t, -i);
+      const line = dayLine(d);
+      rows.push(pretty(d) + ': ' + (line || 'nothing logged'));
+    }
+    secs.push(['Day by day, two weeks', rows]);
+  }
+  return secs;
+}
+function ptText(kind) {
+  const t = todayISO();
+  const title = kind === 'pt' ? 'Summary for my PT' : 'My record, last two weeks';
+  const out = ['RUDRA \u00b7 ' + title, pretty(addDays(t, kind === 'pt' ? -6 : -13)) + ' to ' + pretty(t), 'Written on this phone from what I logged. Not a diagnosis.', ''];
+  ptSections(kind).forEach(s => { out.push(s[0].toUpperCase()); s[1].forEach(l => out.push('  ' + l)); out.push(''); });
+  out.push('Nothing here is uploaded. It comes from my own record.');
+  return out.join('\n');
+}
+function ptHtml(kind) {
+  const t = todayISO();
+  const title = kind === 'pt' ? 'Summary for my PT' : 'My record, last two weeks';
+  let h = '<div class="report"><div class="rhead"><div class="rtitle">Rudra</div><div class="rsub">' + title + ' \u00b7 ' + pretty(addDays(t, kind === 'pt' ? -6 : -13)) + ' to ' + pretty(t) + '</div></div>';
+  ptSections(kind).forEach(sec => {
+    h += '<h3>' + esc(sec[0]) + '</h3><table>' + sec[1].map(l => '<tr><td class="k" colspan="2">' + esc(l) + '</td></tr>').join('') + '</table>';
+  });
+  h += '<p class="rfoot">Written on this phone from what I logged. Nothing is uploaded. Not medical advice.</p></div>';
+  return h;
+}
+function openPT(kind) {
+  const w = el('printwrap');
+  if (!w) return;
+  w.innerHTML = ptHtml(kind);
+  setTimeout(() => { try { window.print(); } catch (e) { toast('Printing is not available here'); } }, 80);
+}
+function copyPT(kind) {
+  const text = ptText(kind);
+  const done = () => toast('Copied. Paste it to your PT');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done).catch(() => fallback()); return; }
+  } catch (e) {}
+  fallback();
+  function fallback() {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('Copy did not work'); }
+    ta.remove();
+  }
+}
+
 function openReport() {
   const w = el('printwrap');
   if (!w) return;
@@ -818,6 +1067,7 @@ function renderExercise(ex, date, i) {
 
 function renderBody() {
   const t = todayISO();
+  autoCalorieCheck();
   const st = bodyStats();
   const adv = calorieAdvice(st);
   let h = '<div class="brand">Body<small>Weight, body fat, plate</small></div>';
@@ -839,9 +1089,11 @@ function renderBody() {
     h += '<div class="kv"><span>7 day average</span><b class="num">' + kg(st.thisWeek) + ' kg</b></div>';
     h += '<div class="kv"><span>Week before</span><b class="num">' + (st.lastWeek !== null ? kg(st.lastWeek) + ' kg' : 'not enough yet') + '</b></div>';
     h += '<div class="kv"><span>Change</span><b class="num">' + (st.delta !== null ? (st.delta < 0 ? 'down ' : 'up ') + kg(Math.abs(st.delta)) + ' kg' : 'not yet') + '</b></div>';
-    const pct = Math.max(0, Math.min(100, (77.25 - st.thisWeek) / (77.25 - 65) * 100));
+    const sw0 = +S.startKg > 0 ? +S.startKg : null, gw0 = +S.goalKg > 0 ? +S.goalKg : null;
+    const pct = (sw0 !== null && gw0 !== null && sw0 > gw0) ? Math.max(0, Math.min(100, (sw0 - st.thisWeek) / (sw0 - gw0) * 100)) : 0;
     h += '<div class="bar"><i style="width:' + pct + '%"></i></div>';
-    h += '<div class="tiny muted">77.25 kg at the start, 65 kg the goal. ' + (st.thisWeek > 65 ? kg(st.thisWeek - 65) + ' kg to go.' : 'Goal weight reached.') + '</div>';
+    h += '<div class="tiny muted">' + (sw0 !== null ? kg(sw0) + ' kg at the start' : 'Set your start weight in About you') + (gw0 !== null ? ', ' + kg(gw0) + ' kg the goal.' : '.') + (gw0 !== null && st.thisWeek > gw0 ? ' ' + kg(st.thisWeek - gw0) + ' kg to go.' : (gw0 !== null ? ' Goal weight reached.' : '')) + '</div>';
+    h += calAutoCard();
     const fL = fatLatest(), fF = fatFirst(), fA = fatWeekAvg();
     if (fL) {
       h += '<div class="kv" style="margin-top:10px"><span>Body fat</span><b class="num">' + fL.v + '%</b></div>';
@@ -856,6 +1108,15 @@ function renderBody() {
   }
   h += '</div>';
 
+  h += milestonesCard();
+
+  h += '<div class="card">';
+  h += '<div class="spread"><h2 style="margin:0">Take this to your PT</h2><span class="tiny muted">on this phone</span></div>';
+  h += '<p class="small muted" style="margin:8px 0 10px">Two pages you can hand over: a summary of where you are, and the plain record day by day. Print, save as a PDF, or copy the words and paste them.</p>';
+  h += '<div class="grid2"><button class="btn gold" data-act="pt-summary">Summary for my PT</button><button class="btn" data-act="pt-record">My record, two weeks</button></div>';
+  h += '<div class="grid2" style="margin-top:10px"><button class="btn quiet" data-act="pt-copy">Copy the summary</button><button class="btn quiet" data-act="pt-copy-record">Copy the record</button></div>';
+  h += '</div>';
+
   h += '<div class="card">';
   h += '<div class="spread"><h2 style="margin:0">How we are doing</h2><span class="tiny muted">A4</span></div>';
   h += '<p class="small muted" style="margin:8px 0 10px">One clean page: weight and body fat, training, walking, food, sleep, and what I would change. Print it or save it as a PDF.</p>';
@@ -864,7 +1125,7 @@ function renderBody() {
 
   h += '<div class="card">';
   h += '<div class="spread"><h2 style="margin:0">Your plate</h2><span class="chip soft">' + kcal(S.target) + ' kcal</span></div>';
-  h += '<p class="small" style="margin:8px 0 0">' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre. Never below 1,700 kcal. Eating window 8:00 AM to 7:00 PM.</p>';
+  h += '<p class="small" style="margin:8px 0 0">' + S.protein + ' g protein, ' + S.carbs + ' g carbs, ' + S.fat + ' g fat, ' + S.fibre + ' g fibre. Never below ' + kcal(floorKcal()) + '. Eating window 8:00 AM to 7:00 PM.</p>';
   h += '<div class="' + (adv.kind === 'hold' ? 'note' : adv.kind === 'none' || adv.kind === 'wait' ? 'note' : 'warn') + '" style="margin-top:12px">' + esc(adv.text) + '</div>';
   if (adv.target) {
     h += '<button class="btn gold wide" style="margin-top:10px" data-act="set-target" data-target="' + adv.target + '">Set ' + adv.target + ' kcal</button>';
@@ -916,27 +1177,38 @@ function renderPlan() {
 
   h += installCard();
 
-  h += '<h3>The long game, to India</h3><div class="card">';
-  PHASES.forEach(p => { h += '<div class="kv" style="display:block"><b>' + esc(p[0]) + '</b><div class="small muted" style="margin-top:2px">' + esc(p[1]) + '</div></div>'; });
-  h += '<div class="kv" style="display:block"><b>No crash dieting</b><div class="small muted" style="margin-top:2px">At 45 there is time. Keep losing 0.4 to 0.5 kg a week.</div></div>';
+  const pr = profile();
+  h += '<h3>About you</h3><div class="card">';
+  h += '<p class="tiny muted" style="margin:0 0 10px">This stays on your phone. Nothing here is in the app itself, so leave it empty and the app stays general.</p>';
+  h += '<div class="kv"><span class="small">Name</span><input class="num" style="width:150px;text-align:right" data-prof="name" value="' + esc(pr.name) + '" placeholder="name"></div>';
+  h += '<div class="kv"><span class="small">Age</span><input class="num" style="width:80px;text-align:right" inputmode="numeric" data-prof="age" value="' + esc(pr.age) + '" placeholder="years"></div>';
+  h += '<div class="kv"><span class="small">Ayurvedic base</span><input class="num" style="width:150px;text-align:right" data-prof="dosha" value="' + esc(pr.dosha) + '" placeholder="Pitta-Vata"></div>';
+  h += '<div class="kv"><span class="small">How you eat</span><input class="num" style="width:150px;text-align:right" data-prof="diet" value="' + esc(pr.diet) + '" placeholder="vegetarian"></div>';
+  h += '<div class="kv"><span class="small">Anything to train around</span><input class="num" style="width:150px;text-align:right" data-prof="conditions" value="' + esc(pr.conditions) + '" placeholder="tablets"></div>';
+  h += '<div class="kv"><span class="small">Start weight</span><input class="num" id="startkg" style="width:80px;text-align:right" inputmode="decimal" value="' + (+S.startKg > 0 ? S.startKg : '') + '" placeholder="kg"></div>';
+  h += '<div class="kv"><span class="small">Goal weight</span><input class="num" id="goalkg" style="width:80px;text-align:right" inputmode="decimal" value="' + (+S.goalKg > 0 ? S.goalKg : '') + '" placeholder="kg"></div>';
+  h += '<button class="btn gold wide" style="margin-top:12px" data-act="save-profile">Save about you</button>';
   h += '</div>';
 
-  h += '<h3>The years to India</h3>' + yearsHtml(+todayISO().slice(0, 4));
+  h += '<h3>The long game</h3><div class="card">';
+  PHASES.forEach(p => { h += '<div class="kv" style="display:block"><b>' + esc(p[0]) + '</b><div class="small muted" style="margin-top:2px">' + esc(p[1]) + '</div></div>'; });
+  h += '<div class="kv" style="display:block"><b>No crash dieting</b><div class="small muted" style="margin-top:2px">There is time. Keep losing 0.4 to 0.5 kg a week.</div></div>';
+  h += '</div>';
 
-  h += '<h3>The trishul</h3><div class="card">' +
-    '<div class="exname">A trishul on your back</div>' +
-    '<div class="small muted" style="margin-top:6px">For Goa and India, 2031. Build the back first: wide, V-shaped and lean enough that the lines sit clean. Book the ink at least two months before the trip so it heals before the Goa sun.</div>' +
-    '<div class="kv" style="margin-top:10px"><span class="muted small">Target</span><span class="small">Inked by December 2030</span></div>' +
+  h += '<h3>The years ahead</h3>' + yearsHtml(+todayISO().slice(0, 4));
+
+  h += '<h3>What you are building</h3><div class="card">' +
+    '<div class="small muted">Build the back first: wide, V-shaped and lean enough that the lines sit clean. Hold the weight through the last stretch, and keep the last two months before any big date free of new work.</div>' +
     '</div>';
 
   h += '<h3>Diet and fasting</h3><div class="card"><ul class="small">' +
-    '<li><b>Daily targets:</b> ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein, 200 g carbs, 60 g fat, 30 g fibre.</li>' +
-    '<li><b>Floor:</b> never below 1,700 kcal in a day.</li>' +
+    '<li><b>Daily targets:</b> ' + kcal(S.target) + ' kcal, ' + S.protein + ' g protein, ' + S.carbs + ' g carbs, ' + S.fat + ' g fat, ' + S.fibre + ' g fibre.</li>' +
+    '<li><b>Floor:</b> never below ' + kcal(floorKcal()) + ' in a day.</li>' +
     '<li><b>Eating window:</b> 8:00 AM to 7:00 PM. Training at 12:00, a cup of tea before it, a high-protein meal at about 12:45.</li>' +
     '<li><b>Zero</b> sweets, biscuits, cakes and chocolate. Cut added sugar wherever possible.</li>' +
     '<li><b>Bread and rice</b> stay as measured sides: 1 to 2 wholemeal rotis, or 100 to 150 g cooked rice.</li>' +
     '<li><b>Protein at every meal,</b> 30 to 40 g a time. Build every plate around it first.</li>' +
-    '<li><b>Pitta-Vata:</b> warm, cooked, moist and mildly spiced. Half the plate cooked vegetables, a quarter dal, paneer, curd or soya, a quarter rice, roti or millet.</li>' +
+    '<li><b>The plate:</b> warm, cooked, moist and mildly spiced. Half the plate cooked vegetables, a quarter dal, paneer, curd or soya, a quarter rice, roti or millet.</li>' +
     '<li><b>One plate, no seconds.</b> Fill it once, eat it sitting, then stop. Fruit or water if you are hungry twenty minutes later.</li>' +
     '<li><b>No snacks.</b> Three meals inside the window. When an urge comes, use the pause on Today: one breath, water, ten minutes.</li>' +
     '</ul></div>';
@@ -972,15 +1244,15 @@ function renderPlan() {
 
   h += '<h3>Supplements</h3><div class="card">';
   h += '<div class="kv" style="display:block"><b>Multivitamin</b><div class="small muted" style="margin-top:2px">One a day, with breakfast, so it is absorbed with food. Tick it on Today. It covers the small gaps while you eat less; it does not replace food.</div></div>';
-  h += '<div class="kv" style="display:block"><b>Vitamin D3</b><div class="small muted" style="margin-top:2px">You already take it daily, so that is your vitamin D - keep it. Read the multivitamin label: if it also has vitamin D, do not take both at full dose. Either pick a multivitamin without it, or take the multivitamin and skip the D3 that day. The aim is around 10 micrograms a day in total, not 10 on top of what you already take.</div></div>';
-  h += '<div class="kv" style="display:block"><b>What not to do</b><div class="small muted" style="margin-top:2px">No mega-doses, nothing doubled up, and do not take a multivitamin and a separate vitamin A or iron on top. If you are on BP tablets, check with the pharmacist that nothing clashes. Iron only if a blood test says you need it.</div></div>';
+  h += '<div class="kv" style="display:block"><b>Vitamin D</b><div class="small muted" style="margin-top:2px">About 10 micrograms a day is the usual UK winter dose. If you already take a vitamin D tablet, that is your vitamin D. Read the multivitamin label: if it also has vitamin D, do not take both at full dose. Either pick a multivitamin without it, or take the multivitamin and skip the vitamin D that day. The aim is around 10 micrograms a day in total.</div></div>';
+  h += '<div class="kv" style="display:block"><b>What not to do</b><div class="small muted" style="margin-top:2px">No mega-doses, nothing doubled up, and do not take a multivitamin and a separate vitamin A or iron on top. If you take any regular tablets, check with the pharmacist that nothing clashes. Iron only if a blood test says you need it.</div></div>';
   h += '<div class="kv" style="display:block"><b>Protein first</b><div class="small muted" style="margin-top:2px">Food does the work: ' + S.protein + ' g of protein a day. A supplement is the small print, not the plan.</div></div>';
   h += '</div>';
 
   h += aiCardHtml();
 
   h += '<h3>Before you start</h3><div class="card"><ul class="small">' +
-    '<li>Tell your GP you are cutting weight, as your BP tablets may need reviewing as it drops.</li>' +
+    '<li>Tell your GP you are cutting weight, as any regular tablets may need reviewing as it drops.</li>' +
     '<li>Stop and speak to the GP if you feel dizzy or light-headed.</li>' +
     '</ul></div>';
 
@@ -990,7 +1262,7 @@ function renderPlan() {
   h += '<a class="btn wide" href="' + KASRAT + '" target="_blank" rel="noopener">Open Kasrat</a>';
   h += '</div>';
 
-  h += '<p class="tiny muted" style="margin-top:22px">Rudra, built for Sandeep. Your log stays on this phone.</p>';
+  h += '<p class="tiny muted" style="margin-top:22px">Rudra. Your log stays on this phone.</p>';
 
   el('app').innerHTML = h;
 }
@@ -1145,7 +1417,35 @@ function uid() { return 'f' + Date.now().toString(36) + Math.random().toString(3
    whether there was nothing to log, and how each meal felt */
 const FEEL = [['light', 'Light'], ['fine', 'Comfortable'], ['heavy', 'Heavy'], ['bloated', 'Bloated']];
 const WATER_GOAL = 2000;   // millilitres a day: one 2 litre bottle, a little more on training days
-const STEP_GOAL = 10000;    // steps a day: the walk target
+const STEP_LADDER = [8000, 10000, 12000];   // the walk target climbs a rung at a time
+const STEP_HITS_TO_CLIMB = 5;               // hit the current rung on 5 of the last 7 days and it goes up
+
+function stepTarget() {
+  const t = +S.stepTarget;
+  return STEP_LADDER.indexOf(t) >= 0 ? t : STEP_LADDER[0];
+}
+function stepRungUp() {
+  const i = STEP_LADDER.indexOf(stepTarget());
+  return i >= 0 && i + 1 < STEP_LADDER.length ? STEP_LADDER[i + 1] : null;
+}
+function stepHits(target) {
+  const t = todayISO();
+  let n = 0;
+  for (let i = 0; i < 7; i++) if (daySteps(addDays(t, -i)) >= target) n++;
+  return n;
+}
+function stepCheck() {
+  const cur = stepTarget(), next = stepRungUp();
+  if (!next) return null;
+  if (stepHits(cur) < STEP_HITS_TO_CLIMB) return null;
+  if (S.stepTargetAt === todayISO()) return null;
+  S.stepTarget = next;
+  S.stepTargetAt = todayISO();
+  S.stepClimbed = (S.stepClimbed || []).concat([{ date: todayISO(), from: cur, to: next }]).slice(-20);
+  save();
+  return next;
+}
+
 const BOTTLE = 2000;
 
 function foodDay(date) {
@@ -1454,7 +1754,7 @@ function weekStripHtml() {
   return h;
 }
 
-/* the dosha check: five questions on the last week, scored against his Pitta-Vata base.
+/* the dosha check: five questions on the last week, scored against the base dosha he set.
    Traditional Ayurvedic pointers only, food guidance, nothing medical and no remedies. */
 const VIK_Q = [
   ['How has sleep been?', ['Light and broken, or the mind keeps going', 'Sound, but I wake hot or sharp', 'Deep and heavy, hard to wake']],
@@ -1504,13 +1804,13 @@ function vikCardHtml() {
   const last = (S.vik || [])[0];
   h += '<div class="small" style="font-weight:600">Your balance</div>';
   if (!last) {
-    h += '<p class="small" style="margin:6px 0 0">Pitta-Vata is your base. Five questions on the last week show where you actually are, and the food pointers follow the answer.</p>';
+    h += '<p class="small" style="margin:6px 0 0">Five questions on the last week show where you actually are, and the food pointers follow the answer.</p>';
     h += '<button class="btn sm" data-act="vik-start" style="margin-top:12px">Check my balance</button>';
     h += '</div>';
     return h;
   }
   const s = last.scores || { v: 0, p: 0, k: 0 };
-  h += '<p class="small" style="margin:6px 0 0"><b>' + vikTitle(s) + '</b> this week. Your base is still Pitta-Vata.</p>';
+  h += '<p class="small" style="margin:6px 0 0"><b>' + vikTitle(s) + '</b> this week.' + (profile().dosha ? ' Your base is still ' + esc(profile().dosha) + '.' : '') + '</p>';
   const top = Math.max(s.v, s.p, s.k);
   const up = VIK_KEY.filter(k => s[k] === top && top > 0);
   (up.length === 3 ? VIK_KEY : up).forEach(k => {
@@ -1621,15 +1921,17 @@ function daySteps(date) {
 }
 function stepsCardHtml(date) {
   const v = daySteps(date);
-  const pct = Math.max(0, Math.min(100, v / STEP_GOAL * 100)).toFixed(1);
+  const tgt = stepTarget();
+  const pct = Math.max(0, Math.min(100, v / tgt * 100)).toFixed(1);
   const nf = n => Number(n).toLocaleString('en-GB');
   let h = '<div class="card">';
-  h += '<div class="between"><span class="small" style="font-weight:600">Steps</span><span class="tiny muted">' + (v ? nf(v) + ' of ' + nf(STEP_GOAL) : 'none yet') + '</span></div>';
+  h += '<div class="between"><span class="small" style="font-weight:600">Steps</span><span class="tiny muted">' + (v ? nf(v) + ' of ' + nf(tgt) : 'target ' + nf(tgt)) + '</span></div>';
   h += '<div class="kv" style="margin-top:10px"><label class="tiny muted" for="stepin">Today</label>';
   h += '<input id="stepin" class="stepsnum num" type="number" inputmode="numeric" min="0" max="200000" step="1" placeholder="0" value="' + (v ? v : '') + '" data-steps="' + esc(date) + '" aria-label="Steps today"></div>';
   h += '<div class="goalbar" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>';
-  h += '<p class="tiny muted" style="margin:6px 0 0">' + (v >= STEP_GOAL ? 'Target reached. The walk counts itself.' : v ? nf(STEP_GOAL - v) + ' to go.' : 'Type the number your phone shows. It keeps itself for the day.') + '</p>';
-  h += '<p class="tiny muted" style="margin:6px 0 0">The walk ticks itself at ' + nf(STEP_GOAL) + '.</p>';
+  h += '<p class="tiny muted" style="margin:6px 0 0">' + (v >= tgt ? 'Target reached. The walk counts itself.' : v ? nf(tgt - v) + ' to go.' : 'Type the number your phone shows. It keeps itself for the day.') + '</p>';
+  const nx = stepRungUp();
+  h += '<p class="tiny muted" style="margin:6px 0 0">' + (nx ? nf(stepHits(tgt)) + ' of the last 7 days at ' + nf(tgt) + '. ' + STEP_HITS_TO_CLIMB + ' and it goes to ' + nf(nx) + '.' : 'The top rung. ' + nf(tgt) + ' a day, and the walk ticks itself.') + '</p>';
   h += '</div>';
   return h;
 }
@@ -1693,7 +1995,7 @@ function renderFood() {
   h += row('Fibre', 'b', r0(tot.fibre), S.fibre, 'g');
   h += '</div>';
   if (tot.bare) h += '<p class="tiny muted" style="margin:12px 0 0">' + tot.bare + (tot.bare === 1 ? ' entry has' : ' entries have') + ' calories but no macro numbers, so they count in the calories only.</p>';
-  h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below 1,700 kcal in a day.</p>';
+  h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below ' + kcal(floorKcal()) + ' in a day.</p>';
 
   const fd = foodDay(date);
   const ml = fd.waterMl || 0;
@@ -1719,7 +2021,7 @@ function renderFood() {
   h += '<button class="btn sm' + (isab.lunch ? ' quiet' : '') + '" data-act="isab" data-f="lunch">' + (isab.lunch ? 'Lunch \u2713' : 'After lunch') + '</button>';
   h += '<button class="btn sm' + (isab.dinner ? ' quiet' : '') + '" data-act="isab" data-f="dinner">' + (isab.dinner ? 'Dinner \u2713' : 'After dinner') + '</button>';
   h += '</span></div>';
-  h += '<p class="tiny muted" style="margin:8px 0 0">About a teaspoon in a full glass of water, after lunch and after dinner. Keep it 30 minutes or more from your BP tablet.</p>';
+  h += '<p class="tiny muted" style="margin:8px 0 0">About a teaspoon in a full glass of water, after lunch and after dinner. Keep it 30 minutes or more from any tablets.</p>';
   h += '</div>';
 
   if (fd.silent) {
@@ -1737,14 +2039,14 @@ function renderFood() {
     for (let i = 0; i < 7; i++) if (pd[addDays(date, -i)]) keptN++;
     h += '<div class="card">';
     h += '<div class="small" style="font-weight:600">Your plate, once</div>';
-    h += '<p class="small" style="margin:6px 0 0">Pitta-Vata suits warm, cooked, moist and mildly spiced. Cold, dry, raw-heavy and very hot food works against you.</p>';
+    h += '<p class="small" style="margin:6px 0 0">' + (profile().dosha ? esc(profile().dosha) + ' suits' : 'Your base suits') + ' warm, cooked, moist and mildly spiced. Cold, dry, raw-heavy and very hot food works against you.</p>';
     h += '<div class="where">';
     h += '<div><strong>Half</strong><span>cooked vegetables</span></div>';
     h += '<div><strong>A quarter</strong><span>dal, paneer, curd or soya</span></div>';
     h += '<div><strong>A quarter</strong><span>rice, roti or millet</span></div>';
     h += '</div>';
     h += '<p class="tiny muted" style="margin:12px 0 0">Fill it once, eat it sitting and slowly, then stop. No seconds. Still hungry twenty minutes later: fruit, or a glass of water.</p>';
-    h += '<p class="tiny muted" style="margin:6px 0 0">Vegetarian, no eggs. Protein first on the plate, 30 to 40 g a meal, so the ' + S.protein + ' g still lands.</p>';
+    h += '<p class="tiny muted" style="margin:6px 0 0">' + (profile().diet ? esc(profile().diet.charAt(0).toUpperCase() + profile().diet.slice(1)) + '. ' : '') + 'Protein first on the plate, 30 to 40 g a meal, so the ' + S.protein + ' g still lands.</p>';
     h += '<div class="between" style="margin-top:12px"><span class="tiny muted">One plate kept &middot; ' + keptN + ' of the last seven days</span>';
     h += '<button class="btn sm' + (kept ? ' quiet' : '') + '" data-act="plate-tick">' + (kept ? 'Kept it \u2713' : 'Kept one plate') + '</button></div>';
     h += '</div>';
@@ -2435,7 +2737,7 @@ function shrinkPhoto(file) {
 
 function photoPrompt(name, details) {
   return 'This is a photo of a meal someone in the UK is about to eat. They are cutting weight on ' + kcal(S.target) +
-    ' kcal and ' + S.protein + ' g protein a day, and they eat home-cooked Indian food and British basics.' +
+    ' kcal and ' + S.protein + ' g protein a day, and they eat home-cooked food and British basics.' +
     (name ? '\nThey say it is: ' + name + '.' : '') +
     (details ? '\nWhat is in it: ' + details + '.' : '') +
     '\nList each food on the plate as its own item with realistic grams for the portion shown.' +
@@ -2511,7 +2813,7 @@ function parseFoodJson(text) {
 
 function foodPrompt(said) {
   return 'What they ate, in their words: "' + said + '"\n\n' +
-    'They are in the UK, eating home-cooked Indian food and British basics, and cutting weight on ' + kcal(S.target) + ' kcal and ' + S.protein + ' g protein a day.\n' +
+    'They eat home-cooked food and British basics, and are cutting weight on ' + kcal(S.target) + ' kcal and ' + S.protein + ' g protein a day.\n' +
     'Reply with JSON only, in this shape:\n' +
     '{"items":[{"name":"Dal tadka","amount":"1 bowl","grams":200,"kcal":220,"protein":11,"carbs":14,"fat":7,"fibre":3}]}\n' +
     'One item per food. Split a combined dish into its parts. kcal, protein, carbs, fat and fibre are for the amount they actually ate, using typical home values. ' +
@@ -2591,27 +2893,29 @@ function aiCardHtml() {
 }
 
 
-/* ---------- where he is, and the years to India ---------- */
+/* ---------- where he is, and the years ahead ---------- */
 
 /* The one place the whole picture is worked out: his weights, the last seven days,
-   and which year of the road to India he is in. */
+   and which year of the road he is in. */
 const YEARS = [
-  { y: 2027, title: 'Cut to 65 kg', text: 'From 77.25. About 0.4 to 0.5 kg a week with a break when you need one, so the weight is off by late summer. Learn the four sessions and the eating window. Nothing else matters this year.' },
-  { y: 2028, title: 'Hold 65, get stronger', text: 'Same bodyweight, more on the bar. Add weight to the main lifts, keep the walk daily, keep the food the same shape.' },
-  { y: 2029, title: 'Build the back', text: 'Wide, V-shaped, lean. More rows and pull-downs, the waist stays where it is. Hold 65 kg all year.' },
-  { y: 2030, title: 'The ink', text: 'Book the trishul by October so it heals before the Goa sun. Inked by December 2030. Hold 65 kg.' },
-  { y: 2031, title: 'Goa and India', text: 'Hold it. Lean, strong, back healed. Nothing left to chase.' }
+  { y: 2027, title: 'Cut the weight', text: 'About 0.4 to 0.5 kg a week with a break when you need one. Learn the four sessions and the eating window. Nothing else matters this year.' },
+  { y: 2028, title: 'Hold it, get stronger', text: 'Same bodyweight, more on the bar. Add weight to the main lifts, keep the walk daily, keep the food the same shape.' },
+  { y: 2029, title: 'Build the back', text: 'Wide, V-shaped, lean. More rows and pull-downs, the waist stays where it is.' },
+  { y: 2030, title: 'Sharpen up', text: 'Hold the weight and the strength. Nothing new, just more of the same, done well.' },
+  { y: 2031, title: 'Keep it', text: 'Lean, strong, and still here. Nothing left to chase.' }
 ];
 
 function journeyFacts() {
   const t = todayISO();
   const keys = Object.keys(S.weights || {}).sort();
   const latest = keys.length ? +S.weights[keys[keys.length - 1]] : null;
-  const startW = +S.startKg || 77.25, goalW = +S.goalKg || 65;
+  const startW = +S.startKg > 0 ? +S.startKg : (keys.length ? +S.weights[keys[0]] : null);
+  const goalW = +S.goalKg > 0 ? +S.goalKg : null;
   const now = latest || startW;
-  const lost = Math.max(0, startW - now), togo = Math.max(0, now - goalW);
-  const span = Math.max(0.1, startW - goalW);
-  const pct = Math.max(0, Math.min(100, lost / span * 100));
+  const lost = (startW !== null && now !== null) ? Math.max(0, startW - now) : 0;
+  const togo = (goalW !== null && now !== null) ? Math.max(0, now - goalW) : null;
+  const span = (startW !== null && goalW !== null) ? Math.max(0.1, startW - goalW) : null;
+  const pct = (span !== null && now !== null) ? Math.max(0, Math.min(100, lost / span * 100)) : 0;
   let daysFood = 0, kc = 0, pr = 0, sessions = 0, sits = 0, journals = 0, plateDays = 0;
   for (let i = 0; i < 7; i++) {
     const k = addDays(t, -i);
@@ -2642,11 +2946,11 @@ function journeyCard() {
 
   h += '<div class="between" style="margin-top:12px;align-items:flex-end">';
   h += '<div><div class="big num" style="font-size:30px">' + kg(j.now) + ' <span style="font-size:14px;color:var(--muted)">kg</span></div>';
-  h += '<div class="tiny muted">' + (j.latest ? 'your last weigh-in' : 'starting weight') + '</div></div>';
-  h += '<div style="text-align:right"><div class="num" style="color:var(--gold2)">' + kg(j.goalW) + ' kg</div><div class="tiny muted">the goal</div></div>';
+  h += '<div class="tiny muted">' + (j.latest ? 'your last weigh-in' : (j.startW !== null ? 'starting weight' : 'no weigh-in yet')) + '</div></div>';
+  h += '<div style="text-align:right"><div class="num" style="color:var(--gold2)">' + kg(j.goalW) + ' kg</div><div class="tiny muted">' + (j.goalW !== null ? 'the goal' : 'set a goal in About you') + '</div></div>';
   h += '</div>';
   h += '<div class="goalbar"><i style="width:' + j.pct.toFixed(1) + '%"></i></div>';
-  h += '<div class="tiny muted">' + (j.lost > 0 ? kg(j.lost) + ' kg down, ' + kg(j.togo) + ' kg to go' : 'Nothing lost yet. The first weigh-in starts the count.') + '</div>';
+  h += '<div class="tiny muted">' + (j.startW === null ? 'Add your start weight in About you, and the count begins.' : (j.lost > 0 ? kg(j.lost) + ' kg down' + (j.togo !== null ? ', ' + kg(j.togo) + ' kg to go' : '') : 'Nothing lost yet. The first weigh-in starts the count.')) + '</div>';
 
   h += '<div class="where">';
   h += '<div class="hi"><strong>' + (j.avgK ? kcal(j.avgK) : '\u2013') + '</strong><span>kcal a day</span></div>';
@@ -2659,8 +2963,8 @@ function journeyCard() {
   h += '<div><strong>' + j.journals + '</strong><span>' + (j.journals === 1 ? 'journal day' : 'journal days') + '</span></div>';
   h += '</div>';
 
-  h += '<p class="tiny muted" style="margin:14px 0 0">' + goalsLine() + ' a day. Floor 1,700 kcal. Window 8:00 AM to 7:00 PM.</p>';
-  h += '<div class="kv" style="margin-top:12px"><span class="small">' + j.year + ' \u00b7 ' + esc(j.yr.title) + '</span><button class="linkish tiny" data-act="gotoplan">The years to India</button></div>';
+  h += '<p class="tiny muted" style="margin:14px 0 0">' + goalsLine() + ' a day. Floor ' + kcal(floorKcal()) + '. Window 8:00 AM to 7:00 PM.</p>';
+  h += '<div class="kv" style="margin-top:12px"><span class="small">' + j.year + ' \u00b7 ' + esc(j.yr.title) + '</span><button class="linkish tiny" data-act="gotoplan">The years ahead</button></div>';
   h += '<p class="tiny muted" style="margin:4px 0 0">' + esc(j.yr.text) + '</p>';
   h += '</div>';
   return h;
@@ -2739,7 +3043,7 @@ function ringsCard(date, isToday) {
     { key: 'Eat', col: '#c9a05a', v: ft.kcal, tg: S.target, sub: 'of ' + kcal(S.target) + ' cal', empty: 'nothing yet' },
     rest
       ? (daySteps(date)
-        ? { key: 'Move', col: '#77bd8f', v: daySteps(date), tg: STEP_GOAL, sub: 'of ' + STEP_GOAL.toLocaleString('en-GB') + ' steps', empty: 'no steps yet' }
+        ? { key: 'Move', col: '#77bd8f', v: daySteps(date), tg: stepTarget(), sub: 'of ' + stepTarget().toLocaleString('en-GB') + ' steps', empty: 'no steps yet' }
         : { key: 'Move', col: '#77bd8f', v: walk ? 1 : 0, tg: 1, sub: walk ? 'walk done' : 'walk not yet', empty: 'walk not yet' })
       : { key: 'Move', col: '#77bd8f', v: st.done, tg: st.total, sub: 'of ' + st.total + ' sets', empty: 'not started' },
     { key: 'Still', col: '#94a3c9', v: mm, tg: 10, sub: 'of 10 min', empty: 'not yet' }
@@ -3024,23 +3328,30 @@ function ptContext() {
     if (bits.length) lines.push(pretty(d) + ' (' + day.title + ') - ' + bits.join('; '));
   });
   return {
-    weight: kg(j.now) + ' kg, from ' + kg(j.startW) + ' down to ' + kg(j.goalW),
+    weight: (j.now !== null ? kg(j.now) + ' kg' : 'not weighed yet') + (j.startW !== null ? ', from ' + kg(j.startW) : '') + (j.goalW !== null ? ' down to ' + kg(j.goalW) : ''),
     week: j.sessions + (j.sessions === 1 ? ' session' : ' sessions') + ' in the last seven days, ' + j.daysFood + (j.daysFood === 1 ? ' day' : ' days') + ' of food logged, about ' + j.avgK + ' kcal and ' + j.avgP + ' g protein a day, ' + j.sits + (j.sits === 1 ? ' minute' : ' minutes') + ' sat, one plate kept on ' + j.plateDays + ' of seven days',
     goals: goalsLine(),
     year: j.year + ': ' + j.yr.title + '. ' + j.yr.text,
-    balance: ((S.vik || [])[0] ? vikTitle((S.vik || [])[0].scores || {}) + ' this week, base Pitta-Vata' : 'Pitta-Vata, no check this week'),
+    balance: ((S.vik || [])[0] ? vikTitle((S.vik || [])[0].scores || {}) + ' this week' + (profile().dosha ? ', base ' + profile().dosha : '') : (profile().dosha ? profile().dosha + ', no check this week' : 'no check this week')),
     sessions: lines.length ? lines.join('\n') : 'nothing logged yet'
   };
 }
 
 function ptPrompt(note) {
   const c = ptContext();
-  return 'You are his PT and nutrition coach. He is 45, in the UK, training at home and in a gym four days a week, cutting from 77 kg to 65 kg for a trip to India in 2031. He lifts at 12:00 and eats between 8:00 AM and 7:00 PM.\n\n' +
+  const pr = profile();
+  const who = [];
+  if (pr.age) who.push('He is ' + pr.age + '.');
+  if (pr.diet) who.push('He is ' + pr.diet + '.');
+  who.push('He trains at home and in a gym, and eats between 8:00 AM and 7:00 PM.');
+  return 'You are his PT and nutrition coach. ' + who.join(' ') + '\n\n' +
     'Where he is:\n- Weight: ' + c.weight + '\n- The last seven days: ' + c.week + '\n- Daily goals: ' + c.goals + '\n- This year: ' + c.year + '\n- Ayurvedic balance: ' + c.balance + '\n- Recent sessions:\n' + c.sessions + '\n\n' +
     'What he says:\n"' + note + '"\n\n' +
     'Answer as his PT. Be specific: which lift, what weight, what to eat, what to change this week, and why. Do not flatter him and do not give a long list. ' +
-    'He has high blood pressure, so never suggest a max-effort lift, a one-rep max, holding his breath under a bar, or eating under ' + kcal(1700) + ' kcal. If what he says sounds like an injury, tell him to stop and see his GP.' +
-    ' He is vegetarian and eats no eggs, and follows a Pitta-Vata Ayurvedic plate: warm, cooked, moist, mildly spiced, one plate and no seconds. Keep every food suggestion inside his calorie and protein targets, and give food guidance only, never herbs, supplements or remedies.' +
+    (pr.conditions ? 'He has told you this about his health: ' + pr.conditions + '. Work inside it: never suggest a max-effort lift, a one-rep max or holding his breath under a bar.' : 'Never suggest a max-effort lift, a one-rep max or holding his breath under a bar.') +
+    ' Never go under ' + kcal(Math.round(S.target * 0.9)) + ' kcal. If what he says sounds like an injury, tell him to stop and see his GP.' +
+    (pr.diet ? ' He eats ' + pr.diet + '.' : '') + (pr.dosha ? ' His Ayurvedic base is ' + pr.dosha + ': warm, cooked, moist, mildly spiced, one plate and no seconds.' : ' Keep to an Ayurvedic plate: warm, cooked, moist, mildly spiced, one plate and no seconds.') +
+    ' Keep every food suggestion inside his calorie and protein targets, and give food guidance only, never herbs, supplements or remedies.' +
     '\n\nReply with JSON only, in this shape:' +
     '\n{"advice":"two or three sentences in plain words","changes":[{"kind":"weight","exercise":"Overhead press","value":"17.5","why":"short reason"},{"kind":"swap","exercise":"Overhead press","value":"Landmine press","why":"short reason"}]}' +
     '\n"changes" holds at most two things he could accept with one tap, and may be empty. kind is "weight" (value is the kg for the next session) or "swap" (value is the exercise to do instead). ' +
@@ -3162,7 +3473,7 @@ function renderPT() {
   h += '</div>';
 
   h += '<h3>Write it down</h3><div class="card">';
-  h += '<p class="tiny muted" style="margin:0 0 10px">Your limits: no max lifts, no holding your breath under a bar, and never under 1,700 kcal. The PT works inside those.</p>';
+  h += '<p class="tiny muted" style="margin:0 0 10px">Your limits: no max lifts, no holding your breath under a bar, and never under ' + kcal(floorKcal()) + '. The PT works inside those.</p>';
   h += '<p class="small muted" style="margin:0 0 8px">How a session felt, a niggle, a question, what you want to change. Keep it as a note, or ask the PT what to do about it.</p>';
   h += '<textarea class="wide" id="ptnew" placeholder="e.g. My right shoulder pinches on overhead press, and I am hungry by 4pm."></textarea>';
   h += '<div class="grid2" style="margin-top:10px">';
@@ -3315,6 +3626,15 @@ document.addEventListener('click', e => {
     startTimer(Number(t.dataset.rest) || 60);
     return;
   }
+  if (act === 'save-profile') {
+    const g = k => { const e = document.querySelector('[data-prof="' + k + '"]'); return e ? String(e.value || '').trim() : ''; };
+    S.profile = { name: g('name'), age: g('age'), dosha: g('dosha'), diet: g('diet'), conditions: g('conditions') };
+    const sw = parseFloat((el('startkg') || {}).value), gw = parseFloat((el('goalkg') || {}).value);
+    if (isFinite(sw) && sw >= 30 && sw <= 300) S.startKg = Math.round(sw * 100) / 100;
+    if (isFinite(gw) && gw >= 30 && gw <= 300) S.goalKg = Math.round(gw * 100) / 100;
+    save(); renderPlan(); toast('Saved');
+    return;
+  }
   if (act === 'save-weight') {
     const t2 = todayISO();
     const v = parseFloat((el('weigh') || {}).value);
@@ -3363,6 +3683,10 @@ document.addEventListener('click', e => {
     else PLAY.i = Math.max(0, PLAY.i - 1);
     PLAY.restUntil = 0; playRender(); return;
   }
+  if (act === 'pt-summary') { openPT('pt'); return; }
+  if (act === 'pt-record') { openPT('record'); return; }
+  if (act === 'pt-copy') { copyPT('pt'); return; }
+  if (act === 'pt-copy-record') { copyPT('record'); return; }
   if (act === 'print-report') { openReport(); return; }
   if (act === 'copy-week' || act === 'copy-session') {
     const text = act === 'copy-week' ? weekSummary() : sessionText(t.dataset.date);
@@ -3760,11 +4084,13 @@ document.addEventListener('change', e => {
     const d = i.dataset.steps;
     const n = Math.max(0, Math.min(200000, Math.round(Number(String(i.value).replace(/[^0-9]/g, '')) || 0)));
     if (n) S.steps[d] = n; else delete S.steps[d];
-    if (n >= STEP_GOAL && !(S.walks || {})[d]) { S.walks[d] = true; S.stepsAuto[d] = true; }
-    else if (n < STEP_GOAL && (S.stepsAuto || {})[d]) { delete S.walks[d]; delete S.stepsAuto[d]; }
+    if (n >= stepTarget() && !(S.walks || {})[d]) { S.walks[d] = true; S.stepsAuto[d] = true; }
+    else if (n < stepTarget() && (S.stepsAuto || {})[d]) { delete S.walks[d]; delete S.stepsAuto[d]; }
     save();
+    const climbed = stepCheck();
     renderToday();
-    if (n >= STEP_GOAL) toast('Walk counted');
+    if (climbed) toast('Target up to ' + climbed.toLocaleString('en-GB') + ' steps');
+    else if (n >= stepTarget()) toast('Walk counted');
     return;
   }
   if (i.dataset && i.dataset.sleep) {

@@ -1,4 +1,4 @@
-const CACHE = 'rudra-v33';
+const CACHE = 'rudra-v34';
 const ASSETS = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

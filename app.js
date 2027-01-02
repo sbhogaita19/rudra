@@ -186,7 +186,7 @@ function addDays(s, n) { const d = parseISO(s); d.setDate(d.getDate() + n); retu
 function dayKey(s) { return DAYS[parseISO(s).getDay()]; }
 function pretty(s) { const d = parseISO(s); return DAYNAME[dayKey(s)] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; }
 function shortDate(s) { const d = parseISO(s); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
-function floorKcal() { return Math.max(1700, Math.round(S.target * 0.9)); }
+function floorKcal() { return 1700; }   // the hard floor, whatever the target does
 function kg(n) { return (n === null || n === undefined || !isFinite(n)) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
 function kcal(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 

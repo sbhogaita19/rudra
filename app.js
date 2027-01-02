@@ -352,6 +352,8 @@ function weekSummary() {
     if (fFw && fFw.date !== fLw.date) { const d = Math.round((fLw.v - fFw.v) * 10) / 10; fl += d === 0 ? ', no change' : (d < 0 ? ', down ' : ', up ') + Math.abs(d) + '%'; }
     lines.push(fl);
   }
+  const upP = parties().filter(p => p.date >= t);
+  if (upP.length) lines.push('Coming up: ' + upP.map(p => (p.name || 'a party') + ' on ' + pretty(p.date) + ', about ' + kcal(+p.kcal || 0) + ' extra, saved over the days before').join('; '));
   const ms = milestoneRows();
   if (ms.length) {
     const nxt = ms.find(m => m.togo === null || m.togo > 0);
@@ -592,6 +594,70 @@ function milestonesCard() {
     h += '<div class="kv"><span>' + pretty(r.date) + '</span><b class="num">' + kg(r.kg) + ' kg <span class="tiny muted" style="font-weight:400">' + esc(r.state) + '</span></b></div>';
   });
   h += '<p class="tiny muted" style="margin:10px 0 0">Three chunks, three months apart, from your start weight and your goal. Each one is a checkpoint, not a deadline.</p>';
+  h += '</div>';
+  return h;
+}
+
+/* ---------- parties, and evenings that run over ---------- */
+function parties() {
+  return (S.party || []).filter(p => p && p.date).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+function partyCut(date) {
+  let cut = 0; const why = [];
+  parties().forEach(p => {
+    if (p.date <= date) return;
+    const days = daysBetween(date, p.date);
+    if (days < 1 || days > 21) return;
+    const per = Math.ceil((+p.kcal || 0) / days);
+    if (per > 0) { cut += per; why.push({ name: p.name || 'a party', date: p.date, per: per, extra: +p.kcal || 0, days: days }); }
+  });
+  return { cut: cut, why: why };
+}
+function baseTarget(date) { return Math.max(floorKcal(), S.target - partyCut(date).cut); }
+function eatenKcal(date) { return Math.round(foodTotals(date).kcal || 0); }
+function overspill(date) {
+  let cut = 0; const why = [];
+  for (let i = 1; i <= 3; i++) {
+    const d = addDays(date, -i);
+    if (d < (S.start || '0000-00-00')) continue;
+    const over = eatenKcal(d) - baseTarget(d);
+    if (over > 60) { const share = Math.min(150, Math.ceil(over / 3)); cut += share; why.push({ date: d, over: over, share: share }); }
+  }
+  return { cut: cut, why: why };
+}
+function eatTarget(date) { return Math.max(floorKcal(), baseTarget(date) - overspill(date).cut); }
+function eatTargetNote(date) {
+  const tgt = eatTarget(date);
+  if (tgt === S.target) return '';
+  const bits = [];
+  partyCut(date).why.forEach(w => bits.push('saving ' + kcal(w.per) + ' a day for ' + esc(w.name) + ' on ' + pretty(w.date)));
+  const o = overspill(date);
+  if (o.cut) {
+    const src = o.why[0];
+    bits.push('evening out ' + pretty(src.date) + ', which ran ' + kcal(src.over) + ' over');
+  }
+  return '<p class="tiny muted" style="margin:8px 0 0">Target today ' + kcal(tgt) + ' instead of ' + kcal(S.target) + ': ' + bits.join(', and ') + '. Never below ' + kcal(floorKcal()) + '.</p>';
+}
+function partiesCard() {
+  const t = todayISO();
+  const up = parties().filter(p => p.date >= t);
+  let h = '<div class="card">';
+  h += '<div class="spread"><h2 style="margin:0">Coming up</h2><span class="tiny muted">parties and meals out</span></div>';
+  if (up.length) {
+    h += '<div style="margin-top:10px">';
+    up.forEach(p => {
+      const days = Math.max(1, daysBetween(t, p.date));
+      const per = Math.ceil((+p.kcal || 0) / days);
+      const idx = (S.party || []).indexOf(p);
+      h += '<div class="kv"><span class="small">' + esc(p.name || 'A party') + '<br><span class="tiny muted">' + pretty(p.date) + ' \u00b7 about ' + kcal(+p.kcal || 0) + ' extra \u00b7 ' + kcal(per) + ' a day until then</span></span><button class="linkish tiny" data-act="party-del" data-i="' + idx + '">Remove</button></div>';
+    });
+    h += '</div>';
+  } else {
+    h += '<p class="small muted" style="margin:8px 0 0">A party or a meal out coming up? Add it and the days before make room for it.</p>';
+  }
+  h += '<div class="grid2" style="margin-top:12px"><input class="wide" id="party-name" placeholder="What, e.g. Diwali party"><input class="wide" id="party-date" type="date" min="' + t + '"></div>';
+  h += '<div class="grid2" style="margin-top:8px"><input class="wide" id="party-kcal" inputmode="numeric" placeholder="Extra calories, e.g. 800"><button class="btn gold" data-act="party-add">Add</button></div>';
+  h += '<p class="tiny muted" style="margin:10px 0 0">Whatever is extra gets set aside over the days before, and never takes the day under ' + kcal(floorKcal()) + '. A heavy night that has already happened is evened out over the next few days the same way.</p>';
   h += '</div>';
   return h;
 }
@@ -868,6 +934,8 @@ function ptSections(kind) {
     const fl = fatLatest();
     if (fl) w.push('Body fat: ' + fl.v + '% on ' + pretty(fl.date));
     milestoneRows().forEach(m => w.push('Chunk, ' + pretty(m.date) + ': ' + kg(m.kg) + ' kg (' + m.state + ')'));
+    const upP2 = parties().filter(p => p.date >= t);
+    if (upP2.length) w.push('Coming up: ' + upP2.map(p => (p.name || 'a party') + ' on ' + pretty(p.date) + ', about ' + kcal(+p.kcal || 0) + ' extra').join('; '));
     secs.push(['Where I am', w.length ? w : ['Nothing logged yet.']]);
 
     let sessions = 0, sets = 0;
@@ -1968,7 +2036,8 @@ function sleepCardHtml() {
 function renderFood() {
   const date = foodDate(), t = todayISO();
   const tot = foodTotals(date);
-  const left = S.target - tot.kcal;
+  const dayTgt = eatTarget(date);
+  const left = dayTgt - tot.kcal;
   const pct = v => Math.max(0, Math.min(100, v));
   const row = (lab, cls, val, goal, unit) => {
     const p = goal ? pct(val / goal * 100) : 0;
@@ -1988,13 +2057,14 @@ function renderFood() {
   h += '<div class="eyebrow">' + (date === t ? 'Today so far' : pretty(date)) + '</div>';
   h += '<div class="dnum num">' + (left >= 0 ? kcal(left) : '-' + kcal(-left)) + '<span class="unit">' + (left >= 0 ? 'kcal left' : 'kcal over') + '</span></div>';
   h += '<div class="mtrack">';
-  h += row('Calories', '', kcal(tot.kcal), kcal(S.target), 'kcal');
+  h += row('Calories', '', kcal(tot.kcal), kcal(dayTgt), 'kcal');
   h += row('Protein', 'p', r0(tot.protein), S.protein, 'g');
   h += row('Carbs', 'c', r0(tot.carbs), S.carbs, 'g');
   h += row('Fat', 'f', r0(tot.fat), S.fat, 'g');
   h += row('Fibre', 'b', r0(tot.fibre), S.fibre, 'g');
   h += '</div>';
   if (tot.bare) h += '<p class="tiny muted" style="margin:12px 0 0">' + tot.bare + (tot.bare === 1 ? ' entry has' : ' entries have') + ' calories but no macro numbers, so they count in the calories only.</p>';
+  h += eatTargetNote(date);
   h += '<p class="tiny muted" style="margin:10px 0 0">Eating window 8:00 AM to 7:00 PM. Never below ' + kcal(floorKcal()) + ' in a day.</p>';
 
   const fd = foodDay(date);
@@ -2037,6 +2107,7 @@ function renderFood() {
     const kept = !!pd[date];
     let keptN = 0;
     for (let i = 0; i < 7; i++) if (pd[addDays(date, -i)]) keptN++;
+    h += partiesCard();
     h += '<div class="card">';
     h += '<div class="small" style="font-weight:600">Your plate, once</div>';
     h += '<p class="small" style="margin:6px 0 0">' + (profile().dosha ? esc(profile().dosha) + ' suits' : 'Your base suits') + ' warm, cooked, moist and mildly spiced. Cold, dry, raw-heavy and very hot food works against you.</p>';
@@ -3040,7 +3111,7 @@ function ringsCard(date, isToday) {
   const walk = !!(S.walks && S.walks[date]);
   const rest = !day.items.length;
   const rings = [
-    { key: 'Eat', col: '#c9a05a', v: ft.kcal, tg: S.target, sub: 'of ' + kcal(S.target) + ' cal', empty: 'nothing yet' },
+    { key: 'Eat', col: '#c9a05a', v: ft.kcal, tg: eatTarget(date), sub: 'of ' + kcal(eatTarget(date)) + ' cal', empty: 'nothing yet' },
     rest
       ? (daySteps(date)
         ? { key: 'Move', col: '#77bd8f', v: daySteps(date), tg: stepTarget(), sub: 'of ' + stepTarget().toLocaleString('en-GB') + ' steps', empty: 'no steps yet' }
@@ -3837,6 +3908,22 @@ document.addEventListener('click', e => {
     const k = todayISO();
     if (S.mv[k]) delete S.mv[k]; else S.mv[k] = true;
     save(); renderToday(); toast(S.mv[k] ? 'Multivitamin taken' : 'Taken off');
+    return;
+  }
+  if (act === 'party-add') {
+    const name = String((el('party-name') || {}).value || '').trim();
+    const pdate = String((el('party-date') || {}).value || '').trim();
+    const kcalv = parseInt(String((el('party-kcal') || {}).value || '').replace(/[^0-9]/g, ''), 10);
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(pdate)) { toast('Pick the date'); return; }
+    if (!kcalv || kcalv < 100 || kcalv > 4000) { toast('Extra calories, 100 to 4,000'); return; }
+    if (!S.party) S.party = [];
+    S.party.push({ name: name || 'A party', date: pdate, kcal: kcalv });
+    save(); renderFood(); toast('Added. The days before will make room');
+    return;
+  }
+  if (act === 'party-del') {
+    const pi = Number(t.dataset.i);
+    if (Array.isArray(S.party) && S.party[pi]) { S.party.splice(pi, 1); save(); renderFood(); toast('Taken off'); }
     return;
   }
   if (act === 'isab') {
